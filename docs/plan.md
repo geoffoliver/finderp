@@ -1,0 +1,252 @@
+# Finderp: design and plan
+
+Status: **approved by Geoff 2026-12-29.** See `docs/stage-1.md` for current work.
+Written 2026-12-29.
+
+## What this is and why
+
+A file browser for modern macOS that can be used the way Finder is used every
+day (open applications, manage files, reach network shares), with the look and
+feel of the classic Mac OS Finder. Platinum (Mac OS 8/9) is the main skin,
+System 7 is the alternative, and Aqua comes later.
+
+It follows from `../classic-mac-finder`, an Objective-C System 7 lookalike by
+Ben Szymanski. That app only browses folders, and its appearance is hardcoded
+into its views, so we chose a new codebase over extending it.
+
+### Requested
+
+- Usable in place of Finder: open apps, manage files, use network shares
+- Skins: Platinum (preferred), System 7, possibly Aqua
+- The right fonts
+- Different views, windowshade, settings, right-click menus
+
+### Not goals
+
+- Replacing Apple's Finder process or the desktop. Finder keeps running, and
+  "Show in Finder" in other apps will normally still open it.
+- Reskinning other apps, Open/Save dialogs, or the system menu bar.
+- Distribution of any kind. This is a personal app for Geoff only. It is
+  unsandboxed because it needs broad file access.
+
+### What would make this a failure
+
+- Losing or silently overwriting a file
+- Freezing on a slow or disconnected server
+- Looking right but being too awkward to use daily
+
+When authenticity and everyday use conflict, everyday use wins.
+
+## Approaches considered
+
+1. **New Swift + AppKit app with native controls and custom drawing (chosen).**
+   Selection, keyboard handling, drag and drop, and accessibility start from
+   AppKit. Some controls take work to look authentic.
+2. **New app with every control hand-drawn.** Most exact pixels, but scrolling,
+   text editing, selection and accessibility must all be rebuilt.
+3. **Rebuild the old app piece by piece.** Keeps history and a running app, but
+   nearly everything gets replaced while working around the old structure.
+
+## Default choices
+
+Claude proposed these and Geoff did not object. They are easy to revisit.
+
+| Call | Reason |
+|---|---|
+| Name is "Finderp", bundle ID `local.finderp.Finderp` | From the folder name |
+| Each folder opens in its own window by default, with a setting to reuse one window with Back/Forward | The classic behaviour, with a modern option |
+| New windows open to the home folder | More useful daily than the disk root; make it a setting |
+| Real app and document icons, with classic icons for folders, disks and Trash | Apps stay recognisable; a "classic icons for everything" option can follow |
+| Modern shortcuts (Space for Quick Look, Cmd-Delete for Trash, Return to rename) | Matches existing Finder habits |
+| Labels map to macOS tags | They stay visible in Apple's Finder |
+| Minimum macOS 15 | Development Mac runs macOS 27; older support adds testing |
+
+## Architecture
+
+A Swift package, which opens directly in Xcode, plus a script that assembles
+and signs `Finderp.app`. No third-party dependencies.
+
+| Target | Responsibility | Must not |
+|---|---|---|
+| `FinderpCore` | Items, directory loading, watching, sorting, file operations, volumes, saved window state | Import AppKit views or know about skins |
+| `FinderpSkin` | `Skin` protocol, metrics, colors, fonts, drawing for each skin | Read files or hold app state |
+| `Finderp` | Windows, views, menus, settings, drag and drop | Hardcode colors, sizes or fonts that belong to a skin |
+
+Tests: `FinderpCoreTests` and `FinderpSkinTests`.
+
+### Files and folders
+
+- `FileItem` is an immutable value with URL, name, kind, size, dates, package
+  flag, alias flag and tags. **Packages such as `.app` open; they are not
+  browsed as folders** (Show Package Contents is a context-menu command).
+- Loading runs off the main thread, delivers results in batches and can be
+  cancelled. Closing a window cancels its load. No file call that might touch
+  a network volume runs on the main thread.
+- Local folders are watched with FSEvents. Changes made on a server by other
+  machines may not be reported, so network folders also refresh when their
+  window becomes active and on a slow timer.
+- Per-folder state (window frame, view, sort, icon positions, shaded) is keyed
+  by volume identifier plus path. The old app used device number plus folder
+  name, so same-named folders shared state. Store it in Application Support,
+  not in `.DS_Store`.
+
+### File operations
+
+- All changes go through one `FileOperationQueue`, off the main thread, with
+  progress, cancel and per-item errors.
+- Use `FileManager` and `copyfile(3)` (which provides progress and cloning).
+  Never shell out to `mv`, `cp` or `rm`.
+- Never overwrite silently. Conflicts offer Keep Both, Replace, Skip and Stop.
+  Replace moves the old item to the Trash where the volume supports it.
+- Delete uses `FileManager.trashItem`. If a volume has no Trash, common on
+  network shares, ask explicitly before deleting permanently.
+- A cross-volume move is copy, check that the copy finished, then remove the
+  source. Cancelling leaves the source intact and removes the partial copy.
+- Rename, move, copy, duplicate, new folder and trash support undo. Empty Trash
+  and permanent deletion do not, and the confirmation says so.
+
+### Network shares
+
+- Connect to Server accepts `smb://` and other URLs macOS can mount, with
+  recent servers. Mount with NetFS asynchronously so macOS handles sign-in and
+  saved passwords. Finderp never stores passwords.
+- Browse nearby servers with Bonjour (`_smb._tcp`). This needs the local
+  network usage description and Bonjour services keys in `Info.plist`.
+- Mounted volumes appear beside local disks and can be ejected.
+- If a server disappears, its windows show a disconnected state with Retry.
+
+### Windows and skins
+
+- Borderless `NSWindow` with our own frame view: title bar, close box, zoom
+  box, collapse box, grow box. It must handle moving, resizing, key/main state,
+  multiple displays, Spaces and the Window menu, because a borderless window
+  does not get all of this for free.
+- Windowshade collapses to the title bar on the collapse box or a double-click,
+  and restores the exact previous frame.
+- Content: `NSCollectionView` for icon views, `NSTableView`/`NSOutlineView` for
+  lists, and a skinned `NSScroller`, all inside `NSScrollView`.
+- A `Skin` supplies metrics, palette, fonts and drawing functions. Switching
+  skin redraws open windows without a restart and preserves selection.
+- Right-click menus are real `NSMenu`s so Services, sharing and accessibility
+  work. Skinning their appearance is optional later work.
+
+### Fonts
+
+Geoff's decision: **bundle no fonts.** Use fonts installed on the Mac, chosen in
+Settings.
+
+- Each skin has two font roles, each with a family and size: **system** (title
+  bars, buttons) and **views** (icon labels, lists). Choices are saved per skin.
+- Defaults: Platinum uses Charcoal and Geneva; System 7 uses Chicago and Geneva.
+- Geneva and Chicago are installed on Geoff's Mac. Charcoal was not as of
+  2026-12-29; Geoff plans to install a copy.
+- Fallback order for the system role: chosen font, skin default, Chicago, then
+  the macOS system font. The views role falls back to Geneva, then the macOS
+  system font. A missing font must never crash the app (the old app
+  would crash without Chicago), and Settings says when a fallback is in use.
+- The picker lists installed families, updates open windows immediately, and
+  notices newly installed fonts, so adding Charcoal needs no code change.
+- Offer a "Smooth text" switch per role. Compare it on and off at small sizes on
+  Retina and non-Retina displays: the installed fonts are outlines, so they may
+  not match the original bitmaps exactly.
+
+### Permissions and signing
+
+- Full Disk Access is needed for places such as the Trash and some Library
+  folders. Explain it on first need, link to the right settings pane, and keep
+  working without it.
+- Sign development builds with a stable local identity. Ad-hoc signing can
+  make macOS ask for permissions again after each rebuild.
+
+### Reuse from the old project
+
+Port colors, measurements and folder/box drawings for the System 7 skin from
+`CCIApplicationStyles`, `CCITitleBar`, `CCIClassicFolderIcon`, `CCICloseButton`,
+`CCIMaximizeButton` and `CCIScrollbar*`. Credit Ben Szymanski and the
+Apache 2.0 license in the README. Do not port its file
+operations; they pass `file://` strings to shell tools and use a misspelled
+Trash path. Do not bundle artwork or sounds copied from Mac OS.
+
+## Stages
+
+Each stage ends with an app that runs. Check it with Geoff before the next.
+
+### Stage 1: a Platinum browser that opens things
+
+1. Create the package, three targets, test targets, `.gitignore`, `README`,
+   and `scripts/build-app.sh`.
+   *Check: the script produces an app that launches with a menu bar.*
+2. `FileItem` and `DirectoryLoader`. Tests: hidden files, packages, aliases,
+   broken links, unreadable folders, cancellation, 10,000 items.
+3. Sorting by name (natural order), size, kind and date, with tests.
+4. `Skin` protocol and the Platinum title bar, boxes, borders and scrollbars.
+   Add rendered-image tests at 1x and 2x. Include font lookup with fallbacks,
+   and a small Settings window with the font picker. Test missing fonts.
+5. `ClassicWindow`: move, resize, zoom, close, active/inactive, windowshade.
+   Test frame calculations, including shade and restore near screen edges.
+6. Icon view with single, multiple and rubber-band selection, type-to-select
+   and arrow keys.
+7. List view with sortable, resizable columns.
+8. Open apps, documents and folders; resolve aliases; one window per folder.
+9. `FolderWatcher` and `WindowStateStore`, with tests including two folders
+   that share a name.
+
+**Done when:** you can browse from home, launch an app, open a document, switch
+views, shade a window, and see a file added elsewhere appear by itself.
+
+### Stage 2: managing files
+
+1. `FileOperationQueue` with tests for every rule in File operations,
+   including conflicts, cancellation, permission errors and a full disk.
+   **Tests only touch temporary folders they create.**
+2. New Folder, rename in place, Duplicate, Make Alias, Move to Trash, undo.
+3. Copy/paste and drag and drop, within Finderp and to and from other apps:
+   move within a volume, copy across volumes, Option copies, Cmd moves,
+   spring-loaded folders.
+4. Right-click menus for items, multiple items, empty space and volumes,
+   including Open With, Quick Look, Get Info, Share, Services and labels.
+5. Get Info window, Quick Look, progress and conflict windows.
+6. Trash window and Empty Trash with confirmation.
+
+**Done when:** a normal session of organising files never needs Apple's Finder.
+
+### Stage 3: disks and network shares
+
+1. Volume list, mount/unmount updates, eject, free space.
+2. Connect to Server, recent servers, Bonjour browsing.
+3. Slow and lost connections: loading state, disconnected state, Retry. Test
+   with an artificially slow loader, then a real share while disconnecting it.
+
+**Done when:** pulling the network during a copy leaves the source intact, shows
+a clear error, and the rest of the app stays responsive.
+
+### Stage 4: settings and System 7
+
+1. More settings: skin, icon size, windows per folder, start folder, hidden
+   files, extensions, windowshade on double-click.
+2. System 7 skin, switching live.
+3. Search, using Spotlight where indexed and a cancellable name search elsewhere.
+4. Small icon view, icon arrangement, Clean Up.
+
+### Stage 5: Aqua and extras
+
+Aqua skin (pinstripes, gel buttons, column view), then optional interface
+sounds, popup folder tabs, and skinned context menus. All artwork is drawn
+fresh.
+
+## Working rules
+
+- Write the test first for core logic. Test looks with rendered images plus a
+  check in the running app.
+- Any change that can delete or replace files gets a test for its failure and
+  cancel paths before it is connected to a menu.
+- Before each stage, expand it into small tasks against the code as it stands.
+
+## Answered questions
+
+- **What network shares are used?** Mainly SMB shares on Windows and Linux
+  servers, and also other Macs on the network (Geoff, 2026-12-29). Stage 3 tests
+  Windows and Linux (Samba) shares first, then a Mac. All three connect with
+  `smb://`, which is also what macOS File Sharing uses. Expect differences:
+  many servers have no Trash, some do not report changes, and Windows and Samba
+  shares may reject names or lose tags that a Mac share accepts.

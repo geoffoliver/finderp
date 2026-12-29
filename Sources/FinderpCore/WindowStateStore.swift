@@ -1,0 +1,113 @@
+import CoreGraphics
+import Foundation
+
+public enum ViewMode: String, Codable, Sendable { case icons, list }
+
+/// Identifies a folder by its volume and its path on that volume.
+public struct FolderKey: Hashable, Sendable {
+    public let volume: String
+    public let path: String
+
+    public init(volume: String, path: String) {
+        self.volume = volume
+        self.path = path
+    }
+
+    var storageKey: String { volume + "|" + path }
+
+    /// Reads the disk. Use `resolveAsync` from the main thread.
+    static func resolve(_ folder: URL) -> FolderKey? {
+        guard let v = try? folder.resourceValues(forKeys: [.volumeURLKey, .volumeUUIDStringKey, .volumeURLForRemountingKey]),
+              let root = v.volume?.path
+        else { return nil }
+        // Servers often have no identifier. Their address is steadier than the
+        // mount point, which changes when two shares have the same name. Any
+        // user name or password in the address is left out.
+        var address = v.volumeURLForRemounting.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+        address?.user = nil
+        address?.password = nil
+        let path = folder.standardizedFileURL.path
+        let relative = root != "/" && path.hasPrefix(root) ? String(path.dropFirst(root.count)) : path
+        return FolderKey(volume: v.volumeUUIDString ?? address?.string ?? root, path: relative.isEmpty ? "/" : relative)
+    }
+
+    public static func resolveAsync(_ folder: URL) async -> FolderKey? {
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async { done.resume(returning: resolve(folder)) }
+        }
+    }
+}
+
+public struct FolderViewState: Codable, Sendable, Equatable {
+    /// The full frame, even while the window is shaded.
+    public var frame: CGRect
+    public var viewMode: ViewMode
+    public var sort: FolderSort
+    public var isShaded: Bool
+    public var columnWidths: [String: Double]?
+
+    public init(frame: CGRect, viewMode: ViewMode = .icons, sort: FolderSort = FolderSort(), isShaded: Bool = false, columnWidths: [String: Double]? = nil) {
+        self.frame = frame
+        self.viewMode = viewMode
+        self.sort = sort
+        self.isShaded = isShaded
+        self.columnWidths = columnWidths
+    }
+}
+
+/// Remembers each folder's window in one JSON file.
+public actor WindowStateStore {
+    private let file: URL
+    private var states: [String: FolderViewState]?
+    private var pendingSave: Task<Void, Never>?
+
+    public init(file: URL) { self.file = file }
+
+    public static var defaultFile: URL {
+        URL.applicationSupportDirectory.appendingPathComponent("Finderp/WindowState.json")
+    }
+
+    public func state(for key: FolderKey) -> FolderViewState? {
+        loaded()[key.storageKey]
+    }
+
+    public func set(_ state: FolderViewState, for key: FolderKey) {
+        var all = loaded()
+        guard all[key.storageKey] != state else { return }
+        all[key.storageKey] = state
+        states = all
+        pendingSave?.cancel()
+        pendingSave = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { await self?.flush() }
+        }
+    }
+
+    public func flush() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        guard let states else { return }
+        do {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+            try encoder.encode(states).write(to: file, options: .atomic)
+        } catch {
+            NSLog("Finderp could not save window positions: \(error)")
+        }
+    }
+
+    private func loaded() -> [String: FolderViewState] {
+        if let states { return states }
+        var result: [String: FolderViewState] = [:]
+        if let data = try? Data(contentsOf: file) {
+            do { result = try JSONDecoder().decode([String: FolderViewState].self, from: data) } catch {
+                let aside = file.appendingPathExtension("damaged")
+                try? FileManager.default.removeItem(at: aside)
+                try? FileManager.default.moveItem(at: file, to: aside)
+            }
+        }
+        states = result
+        return result
+    }
+}

@@ -1,0 +1,45 @@
+import CoreGraphics
+import Foundation
+
+/// Window arithmetic. Screen coordinates, with the origin at the bottom left.
+public enum WindowGeometry {
+    public static func shaded(_ frame: CGRect, height: CGFloat) -> CGRect {
+        CGRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height)
+    }
+
+    public static func unshaded(_ frame: CGRect, height: CGFloat) -> CGRect {
+        shaded(frame, height: height)
+    }
+
+    /// `dx` and `dy` are how far the pointer moved. The top left stays put.
+    public static func resized(_ start: CGRect, dx: CGFloat, dy: CGFloat, minimum: CGSize) -> CGRect {
+        let width = max(minimum.width, start.width + dx), height = max(minimum.height, start.height - dy)
+        return CGRect(x: start.minX, y: start.maxY - height, width: width, height: height)
+    }
+
+    /// Moves a frame only if its title bar could not otherwise be grabbed.
+    public static func reachable(_ frame: CGRect, titleHeight: CGFloat, screens: [CGRect]) -> CGRect {
+        guard let first = screens.first else { return frame }
+        let title = shaded(frame, height: titleHeight)
+        for screen in screens {
+            let visible = title.intersection(screen)
+            if visible.width >= min(60, title.width), visible.height >= titleHeight { return frame }
+        }
+        func overlap(_ s: CGRect) -> CGFloat { let i = frame.intersection(s); return i.isNull ? 0 : i.width * i.height }
+        let best = screens.max { overlap($0) < overlap($1) }.flatMap { overlap($0) > 0 ? $0 : nil } ?? first
+        var fixed = frame
+        fixed.origin.x = max(best.minX, min(frame.minX, best.maxX - frame.width))
+        let top = min(best.maxY, max(frame.maxY, best.minY + min(frame.height, best.height)))
+        fixed.origin.y = top - frame.height
+        return fixed
+    }
+
+    /// Fits the window to its contents, moving it only as far as needed.
+    public static func zoomed(_ frame: CGRect, ideal: CGSize, minimum: CGSize, screen: CGRect) -> CGRect {
+        let width = min(screen.width, max(minimum.width, ideal.width))
+        let height = min(screen.height, max(minimum.height, ideal.height))
+        let x = max(screen.minX, min(frame.minX, screen.maxX - width))
+        let y = max(screen.minY, min(frame.maxY, screen.maxY) - height)
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+}

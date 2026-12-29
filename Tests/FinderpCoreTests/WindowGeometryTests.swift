@@ -1,0 +1,44 @@
+import Foundation
+import Testing
+@testable import FinderpCore
+
+@Suite struct WindowGeometryTests {
+    let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+
+    @Test func shadeAndRestoreReturnsTheExactFrame() {
+        for frame in [CGRect(x: 10, y: 20, width: 300, height: 400), CGRect(x: 0, y: -300, width: 300, height: 400), CGRect(x: 900, y: 500, width: 301, height: 300)] {
+            let shaded = WindowGeometry.shaded(frame, height: 24)
+            #expect(shaded.maxY == frame.maxY)
+            #expect(shaded.height == 24)
+            #expect(WindowGeometry.unshaded(shaded, height: frame.height) == frame)
+        }
+    }
+    @Test func resizeKeepsTheTopLeftAndRespectsTheMinimum() {
+        let start = CGRect(x: 100, y: 100, width: 300, height: 200)
+        let bigger = WindowGeometry.resized(start, dx: 50, dy: -40, minimum: CGSize(width: 150, height: 100))
+        #expect(bigger == CGRect(x: 100, y: 60, width: 350, height: 240))
+        let tiny = WindowGeometry.resized(start, dx: -900, dy: 900, minimum: CGSize(width: 150, height: 100))
+        #expect(tiny == CGRect(x: 100, y: 200, width: 150, height: 100))
+    }
+    @Test func framesFromAMissingDisplayComeBackOnScreen() {
+        let lost = CGRect(x: 3000, y: 2000, width: 300, height: 200)
+        let fixed = WindowGeometry.reachable(lost, titleHeight: 24, screens: [screen])
+        #expect(screen.contains(fixed))
+        #expect(fixed.size == lost.size)
+    }
+    @Test func reachableFramesAreLeftAlone() {
+        let partly = CGRect(x: -200, y: -100, width: 300, height: 200)
+        #expect(WindowGeometry.reachable(partly, titleHeight: 24, screens: [screen]) == partly)
+    }
+    @Test func titleBarAboveTheScreenComesDown() {
+        let high = CGRect(x: 100, y: 700, width: 300, height: 200)
+        #expect(WindowGeometry.reachable(high, titleHeight: 24, screens: [screen]).maxY == 800)
+    }
+    @Test func zoomFitsContentAndStaysOnScreen() {
+        let frame = CGRect(x: 800, y: 300, width: 200, height: 200)
+        let z = WindowGeometry.zoomed(frame, ideal: CGSize(width: 500, height: 2000), minimum: CGSize(width: 100, height: 100), screen: screen)
+        #expect(z == CGRect(x: 500, y: 0, width: 500, height: 800))
+        let small = WindowGeometry.zoomed(CGRect(x: 10, y: 300, width: 200, height: 200), ideal: CGSize(width: 50, height: 150), minimum: CGSize(width: 100, height: 100), screen: screen)
+        #expect(small == CGRect(x: 10, y: 350, width: 100, height: 150))
+    }
+}

@@ -1,0 +1,61 @@
+import Foundation
+
+public enum ItemKind: String, Sendable, Hashable, Codable {
+    case folder, package, application, document
+}
+
+/// One entry in a folder, as it was when the folder was read.
+public struct FileItem: Sendable, Hashable, Identifiable {
+    public let url: URL
+    /// The name to show, which may omit a hidden extension.
+    public let name: String
+    public let kind: ItemKind
+    public let kindDescription: String
+    public let size: Int64?
+    public let created: Date?
+    public let modified: Date?
+    public let isAlias: Bool
+    public let isHidden: Bool
+    public let tags: [String]
+
+    public var id: URL { url }
+    public var isPackage: Bool { kind == .package || kind == .application }
+
+    public init(
+        url: URL, name: String, kind: ItemKind, kindDescription: String, size: Int64? = nil,
+        created: Date? = nil, modified: Date? = nil, isAlias: Bool = false, isHidden: Bool = false, tags: [String] = []
+    ) {
+        self.url = url
+        self.name = name
+        self.kind = kind
+        self.kindDescription = kindDescription
+        self.size = size
+        self.created = created
+        self.modified = modified
+        self.isAlias = isAlias
+        self.isHidden = isHidden
+        self.tags = tags
+    }
+
+    static let resourceKeys: [URLResourceKey] = [
+        .localizedNameKey, .isDirectoryKey, .isPackageKey, .isApplicationKey, .localizedTypeDescriptionKey,
+        .fileSizeKey, .creationDateKey, .contentModificationDateKey, .isAliasFileKey, .isHiddenKey, .tagNamesKey,
+    ]
+
+    /// Reads an item's details from disk. Aliases are described, not followed.
+    public init(url: URL) throws {
+        let v = try url.resourceValues(forKeys: Set(Self.resourceKeys))
+        let isDirectory = v.isDirectory ?? false
+        let kind: ItemKind =
+            if v.isApplication == true { .application }
+            else if isDirectory, v.isPackage == true { .package }
+            else if isDirectory { .folder }
+            else { .document }
+        self.init(
+            url: url, name: v.localizedName ?? url.lastPathComponent, kind: kind,
+            kindDescription: v.localizedTypeDescription ?? "Document",
+            size: isDirectory ? nil : v.fileSize.map(Int64.init),
+            created: v.creationDate, modified: v.contentModificationDate,
+            isAlias: v.isAliasFile ?? false, isHidden: v.isHidden ?? false, tags: v.tagNames ?? [])
+    }
+}

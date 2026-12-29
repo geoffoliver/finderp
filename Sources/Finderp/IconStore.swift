@@ -1,0 +1,79 @@
+import AppKit
+import FinderpCore
+import FinderpSkin
+import UniformTypeIdentifiers
+
+/// Supplies icons without making the main thread wait for a disk.
+@MainActor
+final class IconStore {
+    static let shared = IconStore()
+
+    private struct Loaded: @unchecked Sendable { let image: NSImage }
+
+    private let cache = NSCache<NSString, NSImage>()
+    private var waiting: [String: [(NSImage) -> Void]] = [:]
+    private var folderIcons: [String: NSImage] = [:]
+    private let queue: OperationQueue = {
+        let q = OperationQueue()
+        q.name = "finderp.icons"
+        q.maxConcurrentOperationCount = 8
+        q.qualityOfService = .userInitiated
+        return q
+    }()
+
+    private init() { cache.countLimit = 4000 }
+
+    /// Returns something to show now. If a better icon has to be read from
+    /// disk, `later` is called with it.
+    func icon(for item: FileItem, skin: any Skin, later: @escaping (NSImage) -> Void) -> NSImage {
+        if item.kind == .folder { return folderIcon(skin) }
+        let key = "\(item.isAlias ? skin.id : "")|\(item.url.path)|\(item.modified?.timeIntervalSinceReferenceDate ?? 0)"
+        if let image = cache.object(forKey: key as NSString) { return image }
+        if waiting[key] != nil {
+            waiting[key]?.append(later)
+        } else {
+            waiting[key] = [later]
+            let path = item.url.path, url = item.url, isAlias = item.isAlias
+            let aliasIcon = Loaded(image: folderIcon(skin, alias: true))
+            queue.addOperation {
+                let loaded = isAlias && ItemOpener.leadsToFolder(url) ? aliasIcon : Loaded(image: NSWorkspace.shared.icon(forFile: path))
+                Task { @MainActor in self.finish(key, loaded.image) }
+            }
+        }
+        let type = item.isPackage ? UTType.application : UTType(filenameExtension: item.url.pathExtension) ?? .data
+        return NSWorkspace.shared.icon(for: type)
+    }
+
+    private func finish(_ key: String, _ image: NSImage) {
+        cache.setObject(image, forKey: key as NSString)
+        waiting.removeValue(forKey: key)?.forEach { $0(image) }
+    }
+
+    private func folderIcon(_ skin: any Skin, alias: Bool = false) -> NSImage {
+        let key = alias ? skin.id + "|alias" : skin.id
+        if let image = folderIcons[key] { return image }
+        let image = NSImage(size: CGSize(width: 32, height: 32), flipped: true) { rect in
+            MainActor.assumeIsolated {
+                skin.drawFolderIcon(in: rect)
+                if alias { skin.drawAliasBadge(in: rect) }
+            }
+            return true
+        }
+        folderIcons[key] = image
+        return image
+    }
+}
+
+extension NSImage {
+    /// Draws the right way up in a flipped view. Selected icons are darkened.
+    func drawIcon(in rect: CGRect, selected: Bool) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.beginTransparencyLayer(in: rect, auxiliaryInfo: nil)
+        draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+        if selected {
+            NSColor(deviceWhite: 0, alpha: 0.45).setFill()
+            rect.fill(using: .sourceAtop)
+        }
+        context.endTransparencyLayer()
+    }
+}

@@ -11,6 +11,8 @@ public final class FolderModel {
     public let url: URL
     public private(set) var items: [FileItem] = []
     public private(set) var phase: Phase = .loading
+    /// Free space on the folder's disk, once known.
+    public private(set) var availableBytes: Int64?
     /// True while the disk is being read, including quiet refreshes.
     public var isBusy: Bool { task != nil }
     public var onChange: (() -> Void)?
@@ -97,7 +99,16 @@ public final class FolderModel {
         phase = newPhase
         task = nil
         if changed { onChange?() }
+        if newPhase == .loaded { checkSpace() }
         if needsAnotherLoad { needsAnotherLoad = false; reload() }
+    }
+
+    private func checkSpace() {
+        Task { [weak self, url] in
+            guard let bytes = await DirectoryLoader.availableBytes(at: url), let self, bytes != availableBytes else { return }
+            availableBytes = bytes
+            onChange?()
+        }
     }
 
     private static func failure(_ error: any Error, folder: URL) -> Phase {

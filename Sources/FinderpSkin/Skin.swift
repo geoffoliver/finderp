@@ -9,6 +9,8 @@ public struct SkinMetrics: Sendable {
     public var scrollerWidth: CGFloat
     public var infoBarHeight: CGFloat
     public var headerHeight: CGFloat
+    /// The hard shadow along the right and bottom edges.
+    public var shadow: CGFloat
 }
 
 public struct SkinPalette: Sendable {
@@ -37,30 +39,52 @@ public protocol Skin: AnyObject {
     var palette: SkinPalette { get }
     var defaultFonts: SkinFonts { get }
 
+    /// `rect` leaves out the shadow, which is drawn just outside it.
     func drawFrame(_ rect: CGRect, active: Bool)
-    func drawTitle(_ title: String, in titleBar: CGRect, between: ClosedRange<CGFloat>, font: ResolvedFont, active: Bool)
+    /// `ridges` is the space between the title bar's boxes.
+    func titleLayout(_ title: String, hasIcon: Bool, in titleBar: CGRect, ridges: ClosedRange<CGFloat>, font: ResolvedFont) -> TitleLayout
+    func drawTitle(_ title: String, icon: NSImage?, in titleBar: CGRect, ridges: ClosedRange<CGFloat>, font: ResolvedFont, active: Bool)
     func drawBox(_ box: TitleBarBox, in rect: CGRect, pressed: Bool)
+    /// Covers the scroll bars' corner and the window edge beside it.
     func drawGrowBox(in rect: CGRect, active: Bool)
-    func drawInfoBar(in rect: CGRect)
-    /// `knob` is nil when everything already fits.
-    func drawScroller(track: CGRect, knob: CGRect?, vertical: Bool)
-    func drawScrollArrow(_ direction: ScrollArrow, in rect: CGRect, pressed: Bool, enabled: Bool)
+    func drawInfoBar(in rect: CGRect, active: Bool, showsGrid: Bool)
+    func drawScroller(_ scroller: ScrollerState, in rect: CGRect, vertical: Bool, active: Bool)
     func drawHeaderCell(_ title: String, in rect: CGRect, sorted: Bool, ascending: Bool, font: ResolvedFont)
     func drawFolderIcon(in rect: CGRect)
+    func drawDiskIcon(in rect: CGRect)
     /// Drawn over an icon of the same size to mark an alias.
     func drawAliasBadge(in rect: CGRect)
 }
 
-public enum ScrollArrow: CaseIterable, Sendable { case up, down, left, right }
+public struct TitleLayout: Equatable {
+    public var icon: CGRect?
+    public var text: CGRect
+    /// The part of the title bar with no ridges.
+    public var clear: CGRect
+}
+
+public struct ScrollerState: Equatable {
+    public enum Arrow: Sendable { case back, forward }
+    /// Where the knob is along the bar, or nil when everything already fits.
+    public var knob: Range<CGFloat>?
+    public var pressed: Arrow?
+    /// Both arrows sit together at the end, each with a line before it.
+    public static let arrowLength: CGFloat = 15
+
+    public init(knob: Range<CGFloat>?, pressed: Arrow? = nil) {
+        self.knob = knob
+        self.pressed = pressed
+    }
+}
 
 /// Draws text the same way everywhere, including the "Smooth text" choice.
+@MainActor
 public enum SkinText {
-    @MainActor
     public static func attributed(_ string: String, font: ResolvedFont, color: NSColor, alignment: NSTextAlignment = .left,
-                                  wraps: Bool = false, slanted: Bool = false) -> NSAttributedString {
+                                  slanted: Bool = false) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.alignment = alignment
-        style.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingMiddle
+        style.lineBreakMode = .byTruncatingMiddle
         // Tightening draws Geneva's letters on top of each other.
         style.allowsDefaultTighteningForTruncation = false
         var attributes: [NSAttributedString.Key: Any] = [.font: font.font, .foregroundColor: color, .paragraphStyle: style]
@@ -68,25 +92,42 @@ public enum SkinText {
         return NSAttributedString(string: string, attributes: attributes)
     }
 
-    @MainActor
-    public static func lineHeight(_ font: ResolvedFont) -> CGFloat {
-        ceil(font.font.ascender - font.font.descender + font.font.leading)
+    public static func lineHeight(_ font: ResolvedFont) -> CGFloat { ceil(font.font.ascender) + ceil(-font.font.descender) }
+
+    public static func width(_ text: NSAttributedString, font: ResolvedFont) -> CGFloat {
+        if !font.smooth, let width = PixelText.width(text.string, font.font) { return CGFloat(width) }
+        return ceil(text.size().width)
     }
 
-    /// Draws one line, centred vertically.
-    @MainActor
+    /// Draws one line, centred vertically, shortened in the middle if needed.
     public static func drawLine(_ text: NSAttributedString, in rect: CGRect, font: ResolvedFont) {
         let height = lineHeight(font)
-        draw(text, in: CGRect(x: rect.minX, y: rect.minY + floor((rect.height - height) / 2), width: rect.width, height: height), font: font)
+        let line = CGRect(x: rect.minX, y: rect.minY + floor((rect.height - height) / 2), width: rect.width, height: height)
+        guard text.length > 0, let context = NSGraphicsContext.current, !drawPixels(text, in: line, font: font, context.cgContext) else { return }
+        text.draw(with: line, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
-    @MainActor
-    public static func draw(_ text: NSAttributedString, in rect: CGRect, font: ResolvedFont) {
-        guard let context = NSGraphicsContext.current else { return }
-        context.saveGraphicsState()
-        context.shouldAntialias = font.smooth
-        text.draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-        context.restoreGraphicsState()
+    /// False if the text needs ordinary drawing.
+    private static func drawPixels(_ text: NSAttributedString, in line: CGRect, font: ResolvedFont, _ context: CGContext) -> Bool {
+        guard !font.smooth, PixelText.width(text.string, font.font) != nil else { return false }
+        let attributes = text.attributes(at: 0, effectiveRange: nil)
+        let string = PixelText.shortened(text.string, font.font, to: Int(line.width))
+        guard let raster = PixelText.raster(string, font.font, slanted: attributes[.obliqueness] != nil) else { return false }
+        let spare = max(0, line.width - CGFloat(raster.width))
+        let x = switch (attributes[.paragraphStyle] as? NSParagraphStyle)?.alignment {
+        case .center: floor(spare / 2)
+        case .right: spare
+        default: CGFloat(0)
+        }
+        context.saveGState()
+        context.translateBy(x: line.minX.rounded() + x, y: line.minY.rounded())
+        let color = attributes[.foregroundColor] as? NSColor ?? .black
+        for run in raster.runs {
+            context.setFillColor(color.withAlphaComponent(run.alpha).cgColor)
+            context.fill(run.rects)
+        }
+        context.restoreGState()
+        return true
     }
 }
 

@@ -9,6 +9,7 @@ import FinderpSkin
 @MainActor @Suite(.serialized) final class FolderWindowTests {
     let folder: URL
     let look = SkinAppearance(defaults: UserDefaults(suiteName: "FinderpTests-\(UUID())")!)
+    let preferences = Preferences(defaults: UserDefaults(suiteName: "FinderpTests-\(UUID())")!)
     var open: [FolderWindowController] = []
 
     init() throws {
@@ -33,7 +34,7 @@ import FinderpSkin
 
     func show(_ url: URL, _ mode: ViewMode, size: CGSize = CGSize(width: 520, height: 320), count: Int? = nil) async throws -> FolderWindowController {
         let state = FolderViewState(frame: CGRect(origin: CGPoint(x: 120, y: 200), size: size), viewMode: mode)
-        let c = FolderWindowController(folder: url, state: state, look: look)
+        let c = FolderWindowController(folder: url, state: state, look: look, preferences: preferences)
         open.append(c)
         c.window?.orderFront(nil)
         if let count { try await wait("folder never loaded") { self.status(c) == .items(count) } }
@@ -151,6 +152,40 @@ import FinderpSkin
         #expect(!ItemOpener.leadsToFolder(broken))
     }
 
+    @Test func pathMenuLeadsUpToTheDisk() async throws {
+        let c = try await show(folder, .icons, count: 8)
+        var opened: URL?
+        c.onOpenFolder = { opened = $0 }
+        let menu = c.pathMenu()
+        #expect(menu.items.first?.title == "Sample Folder")
+        #expect(menu.items.last?.title == FileManager.default.displayName(atPath: "/"))
+        #expect(menu.items.allSatisfy { $0.image != nil })
+        menu.performActionForItem(at: 1)
+        #expect(opened?.path == folder.deletingLastPathComponent().path)
+        finish()
+    }
+
+    @Test(arguments: [ViewMode.icons, .list]) func iconsKnowWhereTheyAreOnScreen(mode: ViewMode) async throws {
+        let c = try await show(folder, mode, count: 8)
+        c.window?.contentView?.layoutSubtreeIfNeeded()
+        let icon = try #require(c.iconFrame(for: folder.appendingPathComponent("Letters")))
+        #expect(try #require(c.window).frame.contains(icon))
+        #expect(c.iconFrame(for: folder.appendingPathComponent("nothing")) == nil)
+        (c.window as? ClassicWindow)?.setShaded(true)
+        #expect(c.iconFrame(for: folder.appendingPathComponent("Letters")) == nil)
+        finish()
+    }
+
+    @Test func columnsFollowThePreferences() async throws {
+        let c = try await show(folder, .list, count: 8)
+        let table = try #require(find(NSTableView.self, in: c.window?.contentView))
+        func shown() -> [String] { table.tableColumns.filter { !$0.isHidden }.map(\.title) }
+        #expect(shown() == ["Name", "Date Modified", "Size", "Kind"])
+        preferences.columns = [.created]
+        #expect(shown() == ["Name", "Date Created"])
+        finish()
+    }
+
     @Test func missingFolderExplainsItself() async throws {
         let c = try await show(folder.appendingPathComponent("Gone"), .icons)
         try await wait("no error shown") { if case .failed = self.status(c) { true } else { false } }
@@ -172,7 +207,7 @@ import FinderpSkin
         try await wait("never loaded") { if case .items = self.status(c) { true } else { false } }
         c.window?.makeKeyAndOrderFront(nil)
         try await snapshot(c, "applications")
-        try await snapshot(SettingsWindowController(look: look), "settings")
+        try await snapshot(SettingsWindowController(look: look, preferences: preferences), "settings")
         finish()
     }
 }

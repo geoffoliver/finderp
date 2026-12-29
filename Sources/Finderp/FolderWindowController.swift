@@ -6,31 +6,35 @@ import FinderpSkin
 final class FolderWindowController: NSWindowController, NSWindowDelegate {
     let folder: URL
     var onOpen: (([FileItem]) -> Void)?
-    var onOpenParent: (() -> Void)?
+    var onOpenFolder: ((URL) -> Void)?
     var onClose: (() -> Void)?
     var onStateChange: ((FolderViewState) -> Void)?
 
     private let look: SkinAppearance
+    private let preferences: Preferences
     private let model: FolderModel
     private let container: FolderContainerView
     private var content: any FolderContent
     private var viewMode: ViewMode
     private var columnWidths: [String: Double]?
-    private var observer: (any NSObjectProtocol)?
+    private var observers: [any NSObjectProtocol] = []
 
     private var classicWindow: ClassicWindow? { window as? ClassicWindow }
 
-    init(folder: URL, state: FolderViewState, look: SkinAppearance) {
+    init(folder: URL, state: FolderViewState, look: SkinAppearance, preferences: Preferences) {
         self.folder = folder
         self.look = look
+        self.preferences = preferences
         viewMode = state.viewMode
         columnWidths = state.columnWidths
         model = FolderModel(url: folder, sortOrder: state.sort)
-        content = Self.makeContent(state.viewMode, look: look, sort: state.sort, widths: state.columnWidths)
+        content = Self.makeContent(state.viewMode, look: look, preferences: preferences, sort: state.sort, widths: state.columnWidths)
         container = FolderContainerView(look: look)
         let window = ClassicWindow(frame: state.frame, content: container, appearance: look)
         super.init(window: window)
-        window.title = folder.path == "/" ? "Computer" : folder.nameWithoutDisk
+        window.title = folder.displayName
+        window.titleIcon = IconStore.shared.titleIcon(for: folder, skin: look.skin)
+        window.titleMenu = { [weak self] in self?.pathMenu() ?? NSMenu() }
         window.delegate = self
         window.idealContentSize = { [weak self] in
             guard let self else { return .zero }
@@ -41,10 +45,12 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         container.onRetry = { [weak self] in self?.model.reload() }
         install(content)
         model.onChange = { [weak self] in self?.modelChanged() }
-        observer = NotificationCenter.default.addObserver(forName: .skinAppearanceDidChange, object: look, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.content.appearanceChanged()
-                self?.container.needsDisplay = true
+        observers = [(Notification.Name.skinAppearanceDidChange, look as AnyObject), (.preferencesDidChange, preferences)].map { name, sender in
+            NotificationCenter.default.addObserver(forName: name, object: sender, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.content.appearanceChanged()
+                    self?.container.needsDisplay = true
+                }
             }
         }
         if state.isShaded { window.setShaded(true) }
@@ -56,8 +62,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Contents
 
-    private static func makeContent(_ mode: ViewMode, look: SkinAppearance, sort: FolderSort, widths: [String: Double]?) -> any FolderContent {
-        mode == .icons ? IconViewController(look: look) : ListViewController(look: look, sort: sort, columnWidths: widths)
+    private static func makeContent(_ mode: ViewMode, look: SkinAppearance, preferences: Preferences, sort: FolderSort, widths: [String: Double]?) -> any FolderContent {
+        mode == .icons ? IconViewController(look: look, preferences: preferences) : ListViewController(look: look, preferences: preferences, sort: sort, columnWidths: widths)
     }
 
     private func install(_ content: any FolderContent) {
@@ -70,12 +76,14 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             }
         }
         container.contentView = content.view
+        container.showsGrid = content is IconViewController
         window?.initialFirstResponder = content.focusView
         window?.makeFirstResponder(content.focusView)
     }
 
     private func modelChanged() {
         content.show(model.items)
+        container.availableBytes = model.availableBytes
         switch model.phase {
         case .loading where model.items.isEmpty: container.status = .loading
         case .failed(let message, let isPermission): container.status = .failed(message, isPermission: isPermission)
@@ -87,7 +95,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         guard mode != viewMode else { return }
         let selection = content.selectedURLs
         viewMode = mode
-        content = Self.makeContent(mode, look: look, sort: model.sortOrder, widths: columnWidths)
+        content = Self.makeContent(mode, look: look, preferences: preferences, sort: model.sortOrder, widths: columnWidths)
         install(content)
         content.show(model.items)
         content.selectedURLs = selection
@@ -107,13 +115,30 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
                                        isShaded: window.isShaded, columnWidths: columnWidths))
     }
 
+    func iconFrame(for url: URL) -> CGRect? { classicWindow?.isShaded == true ? nil : content.iconFrame(for: url) }
+
+    /// This folder, then each one that contains it, ending with the disk.
+    func pathMenu() -> NSMenu {
+        let menu = NSMenu(), font = look.font(.system).font
+        for url in FolderPath.hierarchy(of: folder) {
+            let item = NSMenuItem(title: url.displayName, action: #selector(openFromPath(_:)), keyEquivalent: "")
+            item.attributedTitle = NSAttributedString(string: item.title, attributes: [.font: font])
+            item.image = IconStore.shared.titleIcon(for: url, skin: look.skin)
+            item.representedObject = url
+            item.target = self
+            menu.addItem(item)
+        }
+        return menu
+    }
+
     // MARK: Menu commands
 
     @objc func openSelection(_ sender: Any?) {
         let selected = content.selectedURLs
         onOpen?(model.items.filter { selected.contains($0.url) })
     }
-    @objc func openEnclosingFolder(_ sender: Any?) { onOpenParent?() }
+    @objc func openEnclosingFolder(_ sender: Any?) { onOpenFolder?(folder.deletingLastPathComponent()) }
+    @objc private func openFromPath(_ sender: NSMenuItem) { if let url = sender.representedObject as? URL { onOpenFolder?(url) } }
     @objc func viewAsIcons(_ sender: Any?) { setViewMode(.icons) }
     @objc func viewAsList(_ sender: Any?) { setViewMode(.list) }
     @objc func refresh(_ sender: Any?) { model.reload() }
@@ -149,10 +174,12 @@ extension FolderWindowController: NSMenuItemValidation {}
 extension URL {
     /// A folder's name without asking the disk, which could be a slow server.
     var nameWithoutDisk: String { lastPathComponent.replacingOccurrences(of: ":", with: "/") }
+    /// The same, except that the startup disk goes by its own name.
+    var displayName: String { path == "/" ? FileManager.default.displayName(atPath: "/") : nameWithoutDisk }
 }
 
 /// The strip saying how many items there are, and the view below it.
-final class FolderContainerView: NSView {
+final class FolderContainerView: NSView, ActivityDependent {
     enum Status: Equatable {
         case loading, items(Int)
         case failed(String, isPermission: Bool)
@@ -160,6 +187,8 @@ final class FolderContainerView: NSView {
 
     var onRetry: (() -> Void)?
     var status: Status = .loading { didSet { if status != oldValue { statusChanged() } } }
+    var availableBytes: Int64? { didSet { if availableBytes != oldValue { needsDisplay = true } } }
+    var showsGrid = false { didSet { needsDisplay = true } }
     var contentView: NSView? {
         didSet {
             oldValue?.removeFromSuperview()
@@ -211,14 +240,19 @@ final class FolderContainerView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         look.skin.palette.content.setFill()
         bounds.fill()
-        look.skin.drawInfoBar(in: infoBar)
-        let text = switch status {
+        let active = isInActiveWindow, palette = look.skin.palette, font = look.font(.views)
+        look.skin.drawInfoBar(in: infoBar, active: active, showsGrid: showsGrid)
+        var text = switch status {
         case .loading: "Loading…"
         case .items(let count): count == 1 ? "1 item" : "\(count.formatted()) items"
         case .failed: "Not available"
         }
-        let font = look.font(.views)
-        SkinText.drawLine(SkinText.attributed(text, font: font, color: look.skin.palette.text, alignment: .center), in: infoBar.insetBy(dx: 6, dy: 1), font: font)
+        if case .items = status, let availableBytes {
+            text += ", \(ByteCountFormatter.string(fromByteCount: availableBytes, countStyle: .file)) available"
+        }
+        // Equal room on both sides keeps it centred beside the grid mark.
+        SkinText.drawLine(SkinText.attributed(text, font: font, color: active ? palette.text : palette.inactiveText, alignment: .center),
+                          in: infoBar.insetBy(dx: 20, dy: 0), font: font)
     }
 
     private func statusChanged() {

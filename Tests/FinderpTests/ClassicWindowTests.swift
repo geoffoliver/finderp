@@ -60,13 +60,31 @@ import FinderpSkin
         #expect(boxes.count == 3)
         #expect(boxes.allSatisfy { $0.isHidden })
     }
-    @Test func settingsFitTheirWindow() throws {
-        let c = SettingsWindowController(look: SkinAppearance(defaults: UserDefaults(suiteName: "FinderpTests-\(UUID())")!))
-        let frame = try #require(c.window?.contentView)
-        frame.layoutSubtreeIfNeeded()
-        func grid(_ v: NSView) -> NSGridView? { v as? NSGridView ?? v.subviews.lazy.compactMap(grid).first }
-        let g = try #require(grid(frame)), holder = try #require(g.superview)
-        #expect(holder.bounds.insetBy(dx: 12, dy: 8).contains(g.frame))
+    @Test func settingsHaveEveryPane() throws {
+        let defaults = UserDefaults(suiteName: "FinderpTests-\(UUID())")!
+        let c = SettingsWindowController(look: SkinAppearance(defaults: defaults), preferences: Preferences(defaults: defaults))
+        let tabs = try #require(c.window?.contentViewController as? NSTabViewController)
+        #expect(tabs.tabViewItems.map(\.label) == ["General", "Views", "Fonts"])
+        for (i, item) in tabs.tabViewItems.enumerated() {
+            tabs.selectedTabViewItemIndex = i
+            let pane = try #require(item.viewController as? SettingsPane)
+            pane.view.layoutSubtreeIfNeeded()
+            #expect(pane.view.bounds.insetBy(dx: 12, dy: 12).contains(pane.grid.frame))
+            #expect(abs(pane.view.bounds.height - pane.view.fittingSize.height) < 1)
+        }
+    }
+    @Test func preferencesAreSaved() {
+        let defaults = UserDefaults(suiteName: "FinderpTests-\(UUID())")!
+        let a = Preferences(defaults: defaults)
+        #expect(a.newWindowFolder.path == URL.homeDirectory.path)
+        #expect(a.columns == [.modified, .size, .kind])
+        a.newWindowFolder = URL(fileURLWithPath: "/Applications")
+        a.gridSpacing = .tight
+        a.usesRelativeDates = false
+        a.columns = [.created]
+        let b = Preferences(defaults: defaults)
+        #expect(b.newWindowFolder.path == "/Applications")
+        #expect(b.gridSpacing == .tight && !b.usesRelativeDates && b.columns == [.created])
     }
     @Test func contentFitsInsideTheBorder() {
         let w = window()

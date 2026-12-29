@@ -1,8 +1,154 @@
 import AppKit
+import FinderpCore
 import FinderpSkin
 
-/// Font choices for the current skin.
+/// An ordinary macOS settings window. Skins do not apply to it.
 final class SettingsWindowController: NSWindowController {
+    init(look: SkinAppearance, preferences: Preferences) {
+        let tabs = NSTabViewController()
+        tabs.tabStyle = .toolbar
+        let panes: [(String, String, NSViewController)] = [
+            ("General", "gearshape", GeneralSettings(preferences)),
+            ("Views", "square.grid.2x2", ViewSettings(preferences)),
+            ("Fonts", "textformat", FontSettings(look)),
+        ]
+        for (title, symbol, pane) in panes {
+            pane.title = title
+            let tab = NSTabViewItem(viewController: pane)
+            tab.label = title
+            tab.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            tabs.addTabViewItem(tab)
+        }
+        let window = NSWindow(contentViewController: tabs)
+        window.styleMask = [.titled, .closable]
+        window.toolbarStyle = .preference
+        super.init(window: window)
+        window.center()
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+}
+
+/// Lays out rows of a right-aligned label and its controls.
+class SettingsPane: NSViewController {
+    let grid = NSGridView()
+
+    override func loadView() {
+        view = NSView()
+        grid.rowSpacing = 10
+        grid.columnSpacing = 8
+        grid.rowAlignment = .firstBaseline
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(grid)
+        build()
+        if grid.numberOfColumns > 0 { grid.column(at: 0).xPlacement = .trailing }
+        NSLayoutConstraint.activate([
+            view.widthAnchor.constraint(equalToConstant: 520),
+            grid.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
+            grid.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -20),
+            grid.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+        ])
+        refresh()
+        // The window takes this size when the pane is chosen.
+        preferredContentSize = view.fittingSize
+    }
+
+    func build() {}
+    func refresh() {}
+
+    func row(_ title: String, _ controls: [NSView]) {
+        let label = NSTextField(labelWithString: title)
+        let stack = NSStackView(views: controls)
+        stack.alignment = .firstBaseline
+        grid.addRow(with: [title.isEmpty ? NSGridCell.emptyContentView : label, controls.count == 1 ? controls[0] : stack])
+    }
+}
+
+final class GeneralSettings: SettingsPane {
+    private let preferences: Preferences
+    private let folder = NSPopUpButton()
+
+    init(_ preferences: Preferences) {
+        self.preferences = preferences
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override func build() {
+        folder.target = self
+        folder.action = #selector(folderChosen)
+        folder.setAccessibilityLabel("New windows show")
+        row("New windows show:", [folder])
+    }
+
+    override func refresh() {
+        let chosen = preferences.newWindowFolder, home = URL.homeDirectory
+        var choices = [URL(fileURLWithPath: "/"), home, home.appending(path: "Desktop"), home.appending(path: "Documents"), URL(fileURLWithPath: "/Applications")]
+        if !choices.contains(where: { $0.path == chosen.path }) { choices.append(chosen) }
+        folder.removeAllItems()
+        for url in choices {
+            let item = NSMenuItem(title: url.displayName, action: nil, keyEquivalent: "")
+            item.representedObject = url
+            folder.menu?.addItem(item)
+        }
+        folder.menu?.addItem(.separator())
+        folder.menu?.addItem(withTitle: "Other…", action: nil, keyEquivalent: "")
+        folder.selectItem(at: choices.firstIndex { $0.path == chosen.path } ?? 1)
+    }
+
+    @objc private func folderChosen() {
+        if let url = folder.selectedItem?.representedObject as? URL {
+            preferences.newWindowFolder = url
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.prompt = "Choose"
+        if panel.runModal() == .OK, let url = panel.url { preferences.newWindowFolder = url }
+        refresh()
+    }
+}
+
+final class ViewSettings: SettingsPane {
+    private let preferences: Preferences
+    private lazy var tight = NSButton(radioButtonWithTitle: "Tight (more items)", target: self, action: #selector(spacingChanged))
+    private lazy var wide = NSButton(radioButtonWithTitle: "Wide (neater arrangement)", target: self, action: #selector(spacingChanged))
+    private lazy var relative = NSButton(checkboxWithTitle: "Use relative dates, such as “Today”", target: self, action: #selector(datesChanged))
+    private lazy var columns = Preferences.optionalColumns.map { ($0, NSButton(checkboxWithTitle: $0.title, target: self, action: #selector(columnsChanged))) }
+
+    init(_ preferences: Preferences) {
+        self.preferences = preferences
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override func build() {
+        row("Icon grid spacing:", [tight])
+        row("", [wide])
+        row("List views:", [relative])
+        for (i, column) in columns.enumerated() { row(i == 0 ? "Show columns:" : "", [column.1]) }
+    }
+
+    override func refresh() {
+        tight.state = preferences.gridSpacing == .tight ? .on : .off
+        wide.state = preferences.gridSpacing == .wide ? .on : .off
+        relative.state = preferences.usesRelativeDates ? .on : .off
+        for (key, box) in columns { box.state = preferences.columns.contains(key) ? .on : .off }
+    }
+
+    @objc private func spacingChanged(_ sender: NSButton) {
+        preferences.gridSpacing = sender == tight ? .tight : .wide
+        refresh()
+    }
+    @objc private func datesChanged() { preferences.usesRelativeDates = relative.state == .on }
+    @objc private func columnsChanged() { preferences.columns = Set(columns.filter { $0.1.state == .on }.map(\.0)) }
+}
+
+/// Fonts for the current skin.
+final class FontSettings: SettingsPane {
     @MainActor private final class Row {
         let role: FontRole
         let family = NSPopUpButton(), size = NSPopUpButton()
@@ -16,53 +162,31 @@ final class SettingsWindowController: NSWindowController {
     private let rows = FontRole.allCases.map { Row($0) }
     private var observer: (any NSObjectProtocol)?
 
-    init(look: SkinAppearance) {
+    init(_ look: SkinAppearance) {
         self.look = look
-        let content = NSView()
-        let window = ClassicWindow(frame: CGRect(x: 0, y: 0, width: 480, height: 230), content: content, appearance: look, resizable: false)
-        super.init(window: window)
-        window.title = "Finderp Settings"
+        super.init(nibName: nil, bundle: nil)
+    }
 
-        var cells: [[NSView]] = []
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override func build() {
         for row in rows {
             for control in [row.family, row.size, row.smooth] as [NSControl] {
                 control.target = self
                 control.action = #selector(changed)
             }
-            row.family.widthAnchor.constraint(equalToConstant: 190).isActive = true
+            row.family.widthAnchor.constraint(equalToConstant: 180).isActive = true
             row.note.textColor = .secondaryLabelColor
             row.note.font = .systemFont(ofSize: 11)
-            let label = NSTextField(labelWithString: row.role == .system ? "Title bars:" : "Names and lists:")
-            cells.append([label, row.family, row.size, row.smooth])
-            cells.append([NSGridCell.emptyContentView, row.note, NSGridCell.emptyContentView, NSGridCell.emptyContentView])
-            row.note.lineBreakMode = .byTruncatingTail
-            row.note.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            self.row(row.role == .system ? "Title bars:" : "Names and lists:", [row.family, row.size, row.smooth])
+            self.row("", [row.note])
         }
-        let grid = NSGridView(views: cells)
-        grid.rowSpacing = 6
-        // Notes run under all the controls, not just the font menu.
-        for i in rows.indices { grid.mergeCells(inHorizontalRange: NSRange(location: 1, length: 3), verticalRange: NSRange(location: 2 * i + 1, length: 1)) }
-        grid.column(at: 0).xPlacement = .trailing
-        grid.rowAlignment = .firstBaseline
-        for i in rows.indices { grid.mergeCells(inHorizontalRange: NSRange(location: 1, length: 3), verticalRange: NSRange(location: i * 2 + 1, length: 1)) }
-        grid.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(grid)
-        NSLayoutConstraint.activate([
-            grid.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            grid.centerYAnchor.constraint(equalTo: content.centerYAnchor),
-        ])
         observer = NotificationCenter.default.addObserver(forName: .skinAppearanceDidChange, object: look, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
-        refresh()
-        let fit = grid.fittingSize, m = look.skin.metrics
-        window.setContentSize(CGSize(width: ceil(fit.width) + 40 + 2 * m.border, height: ceil(fit.height) + 40 + m.titleBarHeight + m.border))
-        window.center()
     }
 
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-
-    private func refresh() {
+    override func refresh() {
         let families = NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }
         for row in rows {
             let standard = look.skin.defaultFonts[row.role], choice = look.choice(for: row.role), current = choice ?? standard

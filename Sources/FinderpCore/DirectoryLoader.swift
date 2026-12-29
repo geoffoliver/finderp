@@ -41,6 +41,17 @@ public struct DirectoryLoader: Sendable {
         return all
     }
 
+    static func availableBytes(at folder: URL) async -> Int64? {
+        await withCheckedContinuation { done in
+            queue.async {
+                // A fresh URL avoids an earlier answer. Servers only give the second value.
+                let v = try? URL(fileURLWithPath: folder.path).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+                let important = v?.volumeAvailableCapacityForImportantUsage ?? 0
+                done.resume(returning: important > 0 ? important : v?.volumeAvailableCapacity.map(Int64.init))
+            }
+        }
+    }
+
     private func enumerate(_ folder: URL, cancelled: CancelFlag, yield: ([FileItem]) -> Void) throws {
         var batch: [FileItem] = []
         var seen: Set<String> = []

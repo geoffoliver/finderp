@@ -34,52 +34,45 @@ final class SkinnedScrollView: NSScrollView {
     }
 }
 
-final class SkinnedScroller: NSScroller {
-    private enum Part { case back, forward }
-
+final class SkinnedScroller: NSScroller, ActivityDependent {
     private let look: SkinAppearance
     private let isVertical: Bool
-    private var pressed: Part?
+    private var pressed: ScrollerState.Arrow?
 
     init(vertical: Bool, look: SkinAppearance) {
         self.look = look
         isVertical = vertical
         // NSScroller takes its direction from its first frame.
-        super.init(frame: vertical ? CGRect(x: 0, y: 0, width: 16, height: 100) : CGRect(x: 0, y: 0, width: 100, height: 16))
+        super.init(frame: vertical ? CGRect(x: 0, y: 0, width: 15, height: 100) : CGRect(x: 0, y: 0, width: 100, height: 15))
         scrollerStyle = .legacy
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     override class var isCompatibleWithOverlayScrollers: Bool { false }
-    // AppKit asks the class, so this cannot vary by skin. Every skin so far uses 16.
-    override class func scrollerWidth(for controlSize: NSControl.ControlSize, scrollerStyle: NSScroller.Style) -> CGFloat { 16 }
+    // AppKit asks the class, so this cannot vary by skin. Every skin so far uses 15.
+    override class func scrollerWidth(for controlSize: NSControl.ControlSize, scrollerStyle: NSScroller.Style) -> CGFloat { 15 }
     override var isFlipped: Bool { true }
 
     // MARK: Geometry
 
     private var length: CGFloat { isVertical ? bounds.height : bounds.width }
-    private var breadth: CGFloat { isVertical ? bounds.width : bounds.height }
-    private var arrow: CGFloat { min(breadth, floor(length / 2)) }
+    private let arrow = ScrollerState.arrowLength
+    /// The arrows sit together at the far end. A bar too short for them has no track.
     private var trackLength: CGFloat { max(0, length - 2 * arrow) }
     private var canScroll: Bool { isEnabled && knobProportion > 0 && knobProportion < 0.9999 }
-    private var knobLength: CGFloat { max(min(16, trackLength), (trackLength * knobProportion).rounded()) }
+    private var knobLength: CGFloat { max(min(14, trackLength), (trackLength * knobProportion).rounded()) }
 
-    private func rect(from start: CGFloat, length: CGFloat) -> CGRect {
-        isVertical ? CGRect(x: 0, y: start, width: breadth, height: length) : CGRect(x: start, y: 0, width: length, height: breadth)
-    }
-
-    private var knobRect: CGRect? {
+    private var knob: Range<CGFloat>? {
         guard canScroll, trackLength > 20 else { return nil }
-        return rect(from: arrow + ((trackLength - knobLength) * CGFloat(doubleValue)).rounded(), length: knobLength)
+        let start = ((trackLength - knobLength) * CGFloat(doubleValue)).rounded()
+        return start..<start + knobLength
     }
 
     // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
-        look.skin.drawScroller(track: rect(from: arrow, length: trackLength), knob: knobRect, vertical: isVertical)
-        look.skin.drawScrollArrow(isVertical ? .up : .left, in: rect(from: 0, length: arrow), pressed: pressed == .back, enabled: canScroll)
-        look.skin.drawScrollArrow(isVertical ? .down : .right, in: rect(from: length - arrow, length: arrow), pressed: pressed == .forward, enabled: canScroll)
+        look.skin.drawScroller(ScrollerState(knob: knob, pressed: pressed), in: bounds, vertical: isVertical, active: isInActiveWindow)
     }
 
     // MARK: Mouse
@@ -87,16 +80,15 @@ final class SkinnedScroller: NSScroller {
     override func mouseDown(with event: NSEvent) {
         guard canScroll, let view = enclosingScrollView else { return }
         let at = position(event)
-        if at < arrow {
+        if at >= length - 2 * arrow, at < length - arrow {
             repeatWhilePressed(.back) { self.scroll(view, by: -self.line(view)) }
         } else if at >= length - arrow {
             repeatWhilePressed(.forward) { self.scroll(view, by: self.line(view)) }
-        } else if let knob = knobRect {
-            let start = isVertical ? knob.minY : knob.minX
-            if at >= start, at < start + knobLength {
-                dragKnob(view, grabbedAt: at - start)
+        } else if let knob {
+            if knob.contains(at) {
+                dragKnob(view, grabbedAt: at - knob.lowerBound)
             } else {
-                page(view, forward: at > start)
+                page(view, forward: at > knob.lowerBound)
             }
         }
     }
@@ -114,7 +106,7 @@ final class SkinnedScroller: NSScroller {
         while let next = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), next.type != .leftMouseUp {
             let room = trackLength - knobLength
             guard room > 0 else { continue }
-            let fraction = max(0, min(1, (position(next) - offset - arrow) / room))
+            let fraction = max(0, min(1, (position(next) - offset) / room))
             scroll(view, to: fraction * range(view))
         }
     }
@@ -124,15 +116,14 @@ final class SkinnedScroller: NSScroller {
         let step = max(16, visible - line(view))
         repeatWhilePressed(nil) {
             // Stops when the knob reaches the pointer.
-            guard let window = self.window, let knob = self.knobRect else { return }
+            guard let window = self.window, let knob = self.knob else { return }
             let p = self.convert(window.mouseLocationOutsideOfEventStream, from: nil)
             let at = self.isVertical ? p.y : p.x
-            let start = self.isVertical ? knob.minY : knob.minX
-            if forward ? at > start + self.knobLength : at < start { self.scroll(view, by: forward ? step : -step) }
+            if forward ? at > knob.upperBound : at < knob.lowerBound { self.scroll(view, by: forward ? step : -step) }
         }
     }
 
-    private func repeatWhilePressed(_ part: Part?, _ action: () -> Void) {
+    private func repeatWhilePressed(_ part: ScrollerState.Arrow?, _ action: () -> Void) {
         pressed = part
         needsDisplay = true
         action()

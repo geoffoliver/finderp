@@ -41,4 +41,18 @@ import Testing
         let small = WindowGeometry.zoomed(CGRect(x: 10, y: 300, width: 200, height: 200), ideal: CGSize(width: 50, height: 150), minimum: CGSize(width: 100, height: 100), screen: screen)
         #expect(small == CGRect(x: 10, y: 350, width: 100, height: 150))
     }
+    /// Widths measured from a recording of Mac OS 9, in which the window was 549 wide.
+    @Test func zoomStepsMatchMacOS9() {
+        let icon = CGRect(x: 100, y: 500, width: 32, height: 32), window = CGRect(x: 400, y: 100, width: 549, height: 445)
+        let steps = WindowGeometry.zoomSteps(from: icon, to: window)
+        #expect(steps.count == 6)
+        for (step, measured) in zip(steps, [101, 127, 167, 220, 296, 403]) { #expect(abs(step.width - CGFloat(measured)) <= 5) }
+    }
+    @Test func pathsLeadUpToTheirDisk() {
+        func names(_ path: String) -> [String] { FolderPath.hierarchy(of: URL(fileURLWithPath: path)).map(\.path) }
+        #expect(names("/Users/me/Work") == ["/Users/me/Work", "/Users/me", "/Users", "/"])
+        #expect(names("/Volumes/Share/Files") == ["/Volumes/Share/Files", "/Volumes/Share"])
+        #expect(names("/") == ["/"])
+        #expect(names("/Volumes") == ["/Volumes", "/"])
+    }
 }

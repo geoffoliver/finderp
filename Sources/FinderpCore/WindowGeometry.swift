@@ -42,4 +42,15 @@ public enum WindowGeometry {
         let y = max(screen.minY, min(frame.maxY, screen.maxY) - height)
         return CGRect(x: x, y: y, width: width, height: height)
     }
+
+    /// The outlines Mac OS 9 draws as an icon opens into a window. Each is 1.4
+    /// times as far along as the one before, stopping short of the window.
+    public static func zoomSteps(from start: CGRect, to end: CGRect, count: Int = 6) -> [CGRect] {
+        (0..<count).map { step in
+            let t = pow(1.4, CGFloat(step - count))
+            func along(_ a: CGFloat, _ b: CGFloat) -> CGFloat { (a + (b - a) * t).rounded() }
+            return CGRect(x: along(start.minX, end.minX), y: along(start.minY, end.minY),
+                          width: along(start.width, end.width), height: along(start.height, end.height))
+        }
+    }
 }

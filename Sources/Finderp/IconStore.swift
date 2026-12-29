@@ -49,6 +49,15 @@ final class IconStore {
         waiting.removeValue(forKey: key)?.forEach { $0(image) }
     }
 
+    /// The small icon for a title bar or path menu.
+    func titleIcon(for folder: URL, skin: any Skin) -> NSImage {
+        let isDisk = FolderPath.isDisk(folder)
+        return NSImage(size: CGSize(width: 16, height: 16), flipped: true) { rect in
+            MainActor.assumeIsolated { isDisk ? skin.drawDiskIcon(in: rect) : skin.drawFolderIcon(in: rect) }
+            return true
+        }
+    }
+
     private func folderIcon(_ skin: any Skin, alias: Bool = false) -> NSImage {
         let key = alias ? skin.id + "|alias" : skin.id
         if let image = folderIcons[key] { return image }

@@ -7,29 +7,34 @@ import FinderpSkin
 final class ClassicWindow: NSWindow {
     private let look: SkinAppearance
     private let frameView: ClassicFrameView
-    private let canResize: Bool
     private var userFrame: CGRect?
     private var expandedHeight: CGFloat?
 
     /// The size that would show all the contents, for the zoom box.
     var idealContentSize: (() -> CGSize)?
     var onShadeChange: (() -> Void)?
+    /// The small icon beside the title, and the menu for Command-clicking it.
+    var titleIcon: NSImage? { didSet { frameView.needsDisplay = true } }
+    var titleMenu: (() -> NSMenu)?
+    var looksActive: Bool { isMainWindow || isKeyWindow }
 
     var isShaded: Bool { expandedHeight != nil }
-    var shadedHeight: CGFloat { look.skin.metrics.titleBarHeight }
+    var shadedHeight: CGFloat { look.skin.metrics.titleBarHeight + look.skin.metrics.shadow }
     /// The frame this window has, or would have, when not shaded.
     var expandedFrame: CGRect { expandedHeight.map { WindowGeometry.unshaded(frame, height: $0) } ?? frame }
     /// Where the contents go, measured from the top left.
     var contentArea: CGRect { frameView.contentArea }
 
-    init(frame: CGRect, content: NSView, appearance look: SkinAppearance, resizable: Bool = true) {
+    init(frame: CGRect, content: NSView, appearance look: SkinAppearance) {
         self.look = look
-        canResize = resizable
-        frameView = ClassicFrameView(content: content, look: look, resizable: resizable)
-        super.init(contentRect: frame, styleMask: [.borderless, .closable, .miniaturizable], backing: .buffered, defer: false)
-        if resizable { styleMask.insert(.resizable) }
+        frameView = ClassicFrameView(content: content, look: look)
+        super.init(contentRect: frame, styleMask: [.borderless, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         isReleasedWhenClosed = false
-        hasShadow = true
+        // The skin draws its own hard shadow, inside the window.
+        hasShadow = false
+        isOpaque = false
+        backgroundColor = .clear
+        animationBehavior = .none
         // The skins are light, whatever the Mac is set to.
         appearance = NSAppearance(named: .aqua)
         collectionBehavior = [.managed, .participatesInCycle, .fullScreenNone]
@@ -75,11 +80,10 @@ final class ClassicWindow: NSWindow {
             expandedHeight = nil
             setFrame(full, display: false)
             frameView.isShaded = false
-            if canResize { styleMask.insert(.resizable) }
+            styleMask.insert(.resizable)
             frameView.needsLayout = true
             displayIfNeeded()
         }
-        invalidateShadow()
         onShadeChange?()
     }
 
@@ -96,11 +100,10 @@ final class ClassicWindow: NSWindow {
     override func performZoom(_ sender: Any?) { zoom(sender) }
 
     override func zoom(_ sender: Any?) {
-        guard canResize else { return }
         setShaded(false)
         guard let ideal = idealContentSize?(), let screen = (screen ?? NSScreen.main)?.visibleFrame else { return }
         let m = look.skin.metrics
-        let size = CGSize(width: ideal.width + 2 * m.border, height: ideal.height + m.titleBarHeight + m.border)
+        let size = CGSize(width: ideal.width + 2 * m.border + m.shadow, height: ideal.height + m.titleBarHeight + m.border + m.shadow)
         let zoomed = WindowGeometry.zoomed(frame, ideal: size, minimum: minSize, screen: screen)
         if frame == zoomed {
             if let userFrame { setFrame(userFrame, display: true) }
@@ -112,8 +115,7 @@ final class ClassicWindow: NSWindow {
 
     override func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(performClose(_:)), #selector(performMiniaturize(_:)): return true
-        case #selector(performZoom(_:)): return canResize
+        case #selector(performClose(_:)), #selector(performMiniaturize(_:)), #selector(performZoom(_:)): return true
         case #selector(toggleShade(_:)):
             item.title = isShaded ? "Expand Window" : "Collapse Window"
             return true
@@ -122,31 +124,38 @@ final class ClassicWindow: NSWindow {
     }
 }
 
+/// A view that looks different in an inactive window.
+@MainActor
+protocol ActivityDependent: NSView {}
+
+extension NSView {
+    var isInActiveWindow: Bool { (window as? ClassicWindow)?.looksActive ?? false }
+}
+
 /// Draws the window's frame and handles its title bar.
 final class ClassicFrameView: NSView {
     private let content: NSView
     private let look: SkinAppearance
     private let boxes: [TitleBarBox: TitleBarBoxView]
-    private let growBox: GrowBoxView?
+    private let growBox: GrowBoxView
     private var observer: (any NSObjectProtocol)?
 
     var isShaded = false {
         didSet {
             content.isHidden = isShaded
-            growBox?.isHidden = isShaded
+            growBox.isHidden = isShaded
             needsDisplay = true
         }
     }
 
-    init(content: NSView, look: SkinAppearance, resizable: Bool) {
+    init(content: NSView, look: SkinAppearance) {
         self.content = content
         self.look = look
-        let kinds: [TitleBarBox] = resizable ? [.close, .zoom, .collapse] : [.close, .collapse]
-        boxes = Dictionary(uniqueKeysWithValues: kinds.map { ($0, TitleBarBoxView(kind: $0, look: look)) })
-        growBox = resizable ? GrowBoxView(look: look) : nil
+        boxes = Dictionary(uniqueKeysWithValues: TitleBarBox.allCases.map { ($0, TitleBarBoxView(kind: $0, look: look)) })
+        growBox = GrowBoxView(look: look)
         super.init(frame: .zero)
         addSubview(content)
-        if let growBox { addSubview(growBox) }
+        addSubview(growBox)
         boxes.values.forEach(addSubview)
         observer = NotificationCenter.default.addObserver(forName: .skinAppearanceDidChange, object: look, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.needsDisplay = true }
@@ -156,15 +165,18 @@ final class ClassicFrameView: NSView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
-    override var isOpaque: Bool { true }
 
-    private var isActive: Bool { window?.isMainWindow == true || window?.isKeyWindow == true }
-    private var titleBar: CGRect { CGRect(x: 0, y: 0, width: bounds.width, height: look.skin.metrics.titleBarHeight) }
+    /// The window without its shadow.
+    private var frameRect: CGRect {
+        let shadow = look.skin.metrics.shadow
+        return CGRect(x: 0, y: 0, width: max(0, bounds.width - shadow), height: max(0, bounds.height - shadow))
+    }
+    private var titleBar: CGRect { CGRect(x: 0, y: 0, width: frameRect.width, height: look.skin.metrics.titleBarHeight) }
 
     var contentArea: CGRect {
         let m = look.skin.metrics
-        return CGRect(x: m.border, y: m.titleBarHeight, width: max(0, bounds.width - 2 * m.border),
-                      height: max(0, bounds.height - m.titleBarHeight - m.border))
+        return CGRect(x: m.border, y: m.titleBarHeight, width: max(0, frameRect.width - 2 * m.border),
+                      height: max(0, frameRect.height - m.titleBarHeight - m.border))
     }
 
     override func viewDidMoveToWindow() {
@@ -174,8 +186,12 @@ final class ClassicFrameView: NSView {
 
     func activityChanged() {
         needsDisplay = true
-        boxes.values.forEach { $0.isHidden = !isActive }
-        growBox?.isActive = isActive
+        boxes.values.forEach { $0.isHidden = !isInActiveWindow }
+        func refresh(_ view: NSView) {
+            if view is any ActivityDependent { view.needsDisplay = true }
+            view.subviews.forEach(refresh)
+        }
+        refresh(self)
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -184,40 +200,59 @@ final class ClassicFrameView: NSView {
         needsDisplay = true
     }
 
+    private func boxFrame(_ box: TitleBarBox) -> CGRect {
+        let m = look.skin.metrics, right = frameRect.width - m.boxInset - m.boxSize
+        let x = switch box {
+        case .close: m.boxInset
+        case .zoom: right - m.boxSize - 3
+        case .collapse: right
+        }
+        return CGRect(x: x, y: floor((m.titleBarHeight - m.boxSize) / 2), width: m.boxSize, height: m.boxSize)
+    }
+
+    /// The part of the title bar between the boxes, or nil if there is none.
+    private var ridges: ClosedRange<CGFloat>? {
+        let left = boxFrame(.close).maxX + 4, right = boxFrame(.zoom).minX - 4
+        return left < right ? left...right : nil
+    }
+
     override func layout() {
         super.layout()
-        let m = look.skin.metrics, y = floor((m.titleBarHeight - m.boxSize) / 2)
-        func place(_ box: TitleBarBox, x: CGFloat) {
-            boxes[box]?.frame = CGRect(x: x, y: y, width: m.boxSize, height: m.boxSize).insetBy(dx: -2, dy: 0)
-        }
-        place(.close, x: m.boxInset)
-        place(.collapse, x: bounds.width - m.boxInset - m.boxSize)
-        place(.zoom, x: bounds.width - m.boxInset - 2 * m.boxSize - 4)
+        for (kind, box) in boxes { box.frame = boxFrame(kind) }
         // A shaded window leaves its contents alone, so nothing is squashed.
         guard !isShaded else { return }
         content.frame = contentArea
-        let grow = m.scrollerWidth
-        growBox?.frame = CGRect(x: contentArea.maxX - grow, y: contentArea.maxY - grow, width: grow, height: grow)
+        // Reaches past the contents, over the window's inner edge.
+        let corner = look.skin.metrics.scrollerWidth
+        growBox.frame = CGRect(x: contentArea.maxX - corner, y: contentArea.maxY - corner, width: corner + 4, height: corner + 4)
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        look.skin.drawFrame(bounds, active: isActive)
-        let m = look.skin.metrics
-        let right = CGFloat(boxes.count - 1) * (m.boxSize + 4) + m.boxInset + 4
-        let left = m.boxInset + m.boxSize + 6
-        guard bounds.width - right > left else { return }
-        look.skin.drawTitle(window?.title ?? "", in: titleBar, between: left...(bounds.width - right), font: look.font(.system), active: isActive)
+        look.skin.drawFrame(frameRect, active: isInActiveWindow)
+        guard let ridges, let window = window as? ClassicWindow else { return }
+        look.skin.drawTitle(window.title, icon: window.titleIcon, in: titleBar, ridges: ridges, font: look.font(.system), active: isInActiveWindow)
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        guard titleBar.contains(convert(event.locationInWindow, from: nil)) else { return }
-        if event.clickCount == 2 {
-            (window as? ClassicWindow)?.toggleShade(nil)
+        let point = convert(event.locationInWindow, from: nil)
+        guard titleBar.contains(point), let window = window as? ClassicWindow else { return }
+        if event.modifierFlags.contains(.command) {
+            showTitleMenu(at: point)
+        } else if event.clickCount == 2 {
+            window.toggleShade(nil)
         } else {
-            window?.performDrag(with: event)
+            window.performDrag(with: event)
         }
+    }
+
+    private func showTitleMenu(at point: CGPoint) {
+        guard let window = window as? ClassicWindow, let menu = window.titleMenu?(), let ridges else { return }
+        let title = look.skin.titleLayout(window.title, hasIcon: window.titleIcon != nil, in: titleBar, ridges: ridges, font: look.font(.system))
+        guard title.clear.contains(point) else { return }
+        // The first item, this folder, covers the title.
+        menu.popUp(positioning: menu.items.first, at: CGPoint(x: title.clear.minX, y: 0), in: self)
     }
 }
 
@@ -241,10 +276,7 @@ final class TitleBarBoxView: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        // A small margin keeps the title bar's ridges off the box.
-        NSColor(deviceWhite: 0.8, alpha: 1).setFill()
-        bounds.fill()
-        look.skin.drawBox(kind, in: bounds.insetBy(dx: 2, dy: 0), pressed: isPressed)
+        look.skin.drawBox(kind, in: bounds, pressed: isPressed)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -272,9 +304,8 @@ final class TitleBarBoxView: NSView {
     }
 }
 
-final class GrowBoxView: NSView {
+final class GrowBoxView: NSView, ActivityDependent {
     private let look: SkinAppearance
-    var isActive = false { didSet { needsDisplay = true } }
 
     init(look: SkinAppearance) {
         self.look = look
@@ -284,7 +315,7 @@ final class GrowBoxView: NSView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
 
-    override func draw(_ dirtyRect: NSRect) { look.skin.drawGrowBox(in: bounds, active: isActive) }
+    override func draw(_ dirtyRect: NSRect) { look.skin.drawGrowBox(in: bounds, active: isInActiveWindow) }
 
     override func mouseDown(with event: NSEvent) {
         guard let window else { return }

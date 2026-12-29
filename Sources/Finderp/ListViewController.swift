@@ -7,31 +7,34 @@ final class ListViewController: NSViewController, FolderContent, NSTableViewData
     var onSort: ((FolderSort) -> Void)?
     var onColumnsChange: (() -> Void)?
 
-    private static let columns: [(key: SortKey, title: String, width: CGFloat)] = [
-        (.name, "Name", 220), (.modified, "Date Modified", 140), (.size, "Size", 70), (.kind, "Kind", 130),
-    ]
+    private static let columns: [(key: SortKey, width: CGFloat)] = [(.name, 220), (.modified, 140), (.created, 140), (.size, 70), (.kind, 130)]
 
     private let look: SkinAppearance
+    private let preferences: Preferences
     private let table = NSTableView()
     private var items: [FileItem] = []
     private var isSettingUp = true
 
-    init(look: SkinAppearance, sort: FolderSort, columnWidths: [String: Double]?) {
+    init(look: SkinAppearance, preferences: Preferences, sort: FolderSort, columnWidths: [String: Double]?) {
         self.look = look
+        self.preferences = preferences
         super.init(nibName: nil, bundle: nil)
         for column in Self.columns {
             let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.key.rawValue))
-            c.headerCell = SkinnedHeaderCell(title: column.title, look: look)
+            c.headerCell = SkinnedHeaderCell(title: column.key.title, look: look)
             c.minWidth = 40
             c.width = columnWidths?[column.key.rawValue].map { CGFloat($0) } ?? column.width
             c.sortDescriptorPrototype = NSSortDescriptor(key: column.key.rawValue, ascending: true)
             table.addTableColumn(c)
+            c.isHidden = !isShown(column.key)
         }
         table.sortDescriptors = [NSSortDescriptor(key: sort.key.rawValue, ascending: sort.ascending)]
         isSettingUp = false
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    private func isShown(_ key: SortKey) -> Bool { key == .name || preferences.columns.contains(key) }
 
     override func loadView() {
         table.style = .plain
@@ -61,13 +64,19 @@ final class ListViewController: NSViewController, FolderContent, NSTableViewData
 
     var idealSize: CGSize {
         let bar = look.skin.metrics.scrollerWidth
-        return CGSize(width: table.tableColumns.reduce(0) { $0 + $1.width } + bar,
+        return CGSize(width: table.tableColumns.reduce(0) { $1.isHidden ? $0 : $0 + $1.width } + bar,
                       height: CGFloat(items.count) * table.rowHeight + look.skin.metrics.headerHeight + bar)
     }
 
     var selectedURLs: Set<URL> {
         get { Set(table.selectedRowIndexes.map { items[$0].url }) }
         set { table.selectRowIndexes(IndexSet(items.indices.filter { newValue.contains(items[$0].url) }), byExtendingSelection: false) }
+    }
+
+    func iconFrame(for url: URL) -> CGRect? {
+        guard let row = items.firstIndex(where: { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }) else { return nil }
+        let r = table.frameOfCell(atColumn: 0, row: row)
+        return table.onScreen(CGRect(x: r.minX + 4, y: floor(r.midY) - 8, width: 16, height: 16))
     }
 
     func show(_ new: [FileItem]) {
@@ -86,6 +95,7 @@ final class ListViewController: NSViewController, FolderContent, NSTableViewData
 
     func appearanceChanged() {
         table.rowHeight = rowHeight
+        for column in table.tableColumns { column.isHidden = SortKey(rawValue: column.identifier.rawValue).map { !isShown($0) } ?? false }
         let selection = selectedURLs
         table.reloadData()
         selectedURLs = selection
@@ -104,7 +114,7 @@ final class ListViewController: NSViewController, FolderContent, NSTableViewData
         guard let column, let key = SortKey(rawValue: column.identifier.rawValue) else { return nil }
         let cell = tableView.makeView(withIdentifier: column.identifier, owner: nil) as? ListCellView ?? ListCellView()
         cell.identifier = column.identifier
-        cell.show(items[row], key: key, look: look)
+        cell.show(items[row], key: key, look: look, relativeDates: preferences.usesRelativeDates)
         return cell
     }
 
@@ -142,13 +152,19 @@ final class SkinnedRowView: NSTableRowView {
 }
 
 final class ListCellView: NSView {
-    private static let dates: DateFormatter = {
+    private static func dates(relative: Bool) -> DateFormatter {
         let f = DateFormatter()
         f.dateStyle = .medium
         f.timeStyle = .short
-        f.doesRelativeDateFormatting = true
+        f.doesRelativeDateFormatting = relative
         return f
-    }()
+    }
+    private static let relativeDates = dates(relative: true), fullDates = dates(relative: false)
+
+    private static func string(_ date: Date?, relative: Bool) -> String {
+        // Geneva has no narrow space, which macOS puts before AM and PM.
+        date.map { (relative ? relativeDates : fullDates).string(from: $0).replacingOccurrences(of: "\u{202F}", with: " ") } ?? "—"
+    }
 
     private var item: FileItem?
     private var key = SortKey.name
@@ -158,7 +174,7 @@ final class ListCellView: NSView {
 
     override var isFlipped: Bool { true }
 
-    func show(_ item: FileItem, key: SortKey, look: SkinAppearance) {
+    func show(_ item: FileItem, key: SortKey, look: SkinAppearance, relativeDates: Bool) {
         self.item = item
         self.key = key
         self.look = look
@@ -173,10 +189,8 @@ final class ListCellView: NSView {
             }
         case .size: text = item.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "—"
         case .kind: text = item.kindDescription
-        case .modified: text = item.modified.map {
-            // Geneva has no narrow space, which macOS puts before AM and PM.
-            Self.dates.string(from: $0).replacingOccurrences(of: "\u{202F}", with: " ")
-        } ?? "—"
+        case .modified: text = Self.string(item.modified, relative: relativeDates)
+        case .created: text = Self.string(item.created, relative: relativeDates)
         }
         toolTip = key == .name ? item.name : nil
         setAccessibilityElement(true)
@@ -214,7 +228,7 @@ final class SkinnedHeaderView: NSTableHeaderView {
         guard let table = tableView else { return }
         let sort = table.sortDescriptors.first, font = look.font(.views)
         var end: CGFloat = 0
-        for (i, column) in table.tableColumns.enumerated() {
+        for (i, column) in table.tableColumns.enumerated() where !column.isHidden {
             let rect = headerRect(ofColumn: i)
             look.skin.drawHeaderCell(column.title, in: rect, sorted: sort?.key == column.identifier.rawValue, ascending: sort?.ascending ?? true, font: font)
             end = max(end, rect.maxX)
@@ -236,7 +250,7 @@ final class SkinnedCornerView: NSView {
 
     init(look: SkinAppearance) {
         self.look = look
-        super.init(frame: CGRect(x: 0, y: 0, width: 16, height: look.skin.metrics.headerHeight))
+        super.init(frame: CGRect(x: 0, y: 0, width: look.skin.metrics.scrollerWidth, height: look.skin.metrics.headerHeight))
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }

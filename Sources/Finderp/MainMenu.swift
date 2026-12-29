@@ -31,7 +31,7 @@ enum MainMenu {
             item("Quit Finderp", #selector(NSApplication.terminate(_:)), "q"),
         ])
         _ = menu("File", [
-            item("New Window", #selector(AppDelegate.goHome(_:)), "n"),
+            item("New Window", #selector(AppDelegate.newWindow(_:)), "n"),
             item("Open", #selector(Folder.openSelection(_:)), "o"),
             item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
         ])

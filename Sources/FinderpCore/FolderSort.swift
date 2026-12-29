@@ -1,7 +1,17 @@
 import Foundation
 
 public enum SortKey: String, Codable, Sendable, CaseIterable {
-    case name, size, kind, modified
+    case name, size, kind, modified, created
+
+    public var title: String {
+        switch self {
+        case .name: "Name"
+        case .size: "Size"
+        case .kind: "Kind"
+        case .modified: "Date Modified"
+        case .created: "Date Created"
+        }
+    }
 }
 
 public struct FolderSort: Codable, Sendable, Hashable {
@@ -20,6 +30,7 @@ public struct FolderSort: Codable, Sendable, Hashable {
             case .size: compare(a.size ?? -1, b.size ?? -1)
             case .kind: a.kindDescription.localizedStandardCompare(b.kindDescription)
             case .modified: compare(a.modified ?? .distantPast, b.modified ?? .distantPast)
+            case .created: compare(a.created ?? .distantPast, b.created ?? .distantPast)
             }
             if !ascending { order = order.reversed }
             // Ties always read A to Z, whichever way the column is sorted.

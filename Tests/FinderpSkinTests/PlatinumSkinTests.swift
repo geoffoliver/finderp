@@ -34,57 +34,186 @@ import Testing
     let black = [0, 0, 0], white = [255, 255, 255]
     let size = CGSize(width: 200, height: 120)
 
-    func frame(active: Bool, scale: Int) -> Canvas {
-        Canvas(size, scale: scale) { skin.drawFrame(CGRect(origin: .zero, size: size), active: active) }
+    let font = ResolvedFont(font: NSFont(name: "Geneva", size: 10)!, family: "Geneva", requested: "Geneva", smooth: false)
+
+    /// Grey levels along a row, written as they were read from Mac OS 9.
+    func row(_ c: Canvas, _ y: Int, _ x: Range<Int>) -> String { x.map { hex(c.rgb($0, y)) }.joined(separator: " ") }
+    func column(_ c: Canvas, _ x: Int, _ y: Range<Int>) -> String { y.map { hex(c.rgb(x, $0)) }.joined(separator: " ") }
+    func hex(_ p: [Int]) -> String {
+        p[0] == p[1] && p[1] == p[2] ? String(format: "%02X", p[0]) : p.map { String(format: "%02X", $0) }.joined()
     }
 
-    @Test(arguments: [1, 2]) func frameHasACrispOutline(scale: Int) {
-        let c = frame(active: true, scale: scale)
-        for (x, y) in [(0, 0), (199, 0), (0, 119), (199, 119), (100, 0), (0, 60)] { #expect(c.rgb(x, y) == black) }
-        #expect(c.rgb(1, 60) == white)
-    }
-    @Test(arguments: [1, 2]) func onlyActiveTitleBarsHaveRidges(scale: Int) {
-        func column(_ active: Bool) -> Set<[Int]> {
-            let c = frame(active: active, scale: scale)
-            return Set((4..<18).map { c.rgb(60, $0) })
+    /// A window with its shadow, 200 by 120, on a mid blue background.
+    func frame(active: Bool, scale: Int, grow: Bool = false) -> Canvas {
+        Canvas(CGSize(width: 201, height: 121), scale: scale) {
+            NSColor.systemTeal.setFill()
+            CGRect(x: 0, y: 0, width: 201, height: 121).fill()
+            skin.drawFrame(CGRect(origin: .zero, size: size), active: active)
+            if grow { skin.drawGrowBox(in: CGRect(x: 179, y: 99, width: 19, height: 19), active: active) }
         }
-        #expect(column(true).contains(white))
-        #expect(column(true).count >= 2)
-        #expect(column(false).count == 1)
     }
-    @Test(arguments: [1, 2]) func everyBoxLooksDifferentAndPressedChanges(scale: Int) {
+
+    @Test(arguments: [1, 2]) func frameMatchesMacOS9(scale: Int) {
+        let c = frame(active: true, scale: scale)
+        #expect(row(c, 60, 0..<6) == "00 FF CC CC 99 00")
+        #expect(row(c, 60, 194..<201) == "00 FF CC CC 99 00 00")
+        #expect(row(c, 1, 197..<200) == "FF CC 00")
+        #expect(column(c, 60, 0..<3) == "00 FF CC")
+        #expect(column(c, 60, 19..<22) == "CC 99 00")
+        #expect(column(c, 60, 114..<121) == "00 FF CC CC 99 00 00")
+        #expect(row(c, 118, 0..<3) == "00 CC 99")
+    }
+    @Test(arguments: [1, 2]) func inactiveFrameIsFlat(scale: Int) {
+        let c = frame(active: false, scale: scale, grow: true)
+        #expect(row(c, 60, 0..<6) == "55 DD DD DD DD 55")
+        #expect(row(c, 60, 194..<201) == "55 DD DD DD DD 55 55")
+        #expect(column(c, 60, 19..<22) == "DD DD 55")
+        #expect(row(c, 108, 179..<199) == "55 " + Array(repeating: "DD", count: 19).joined(separator: " "))
+    }
+    @Test func growBoxMatchesMacOS9() {
+        let c = frame(active: true, scale: 1, grow: true)
+        #expect(row(c, 99, 194..<198) == "00 FF CC CC")
+        #expect(row(c, 107, 179..<198) == "00 FF CC CC CC FF CC 77 CC FF CC 77 CC FF FF CC CC CC CC")
+        #expect(row(c, 114, 179..<182) == "00 FF CC")
+        #expect(row(c, 115, 179..<182) == "FF FF CC")
+    }
+    @Test(arguments: [1, 2]) func boxesMatchMacOS9(scale: Int) {
+        func draw(_ kind: TitleBarBox) -> Canvas {
+            let s = CGSize(width: 13, height: 13)
+            return Canvas(s, scale: scale) { skin.drawBox(kind, in: CGRect(origin: .zero, size: s), pressed: false) }
+        }
+        let close = draw(.close), zoom = draw(.zoom), collapse = draw(.collapse)
+        #expect(row(close, 0, 0..<13) == "88 88 88 88 88 88 88 88 88 88 88 88 CC")
+        #expect(row(close, 2, 0..<13) == "88 22 FF CC CC CC CC CC CC CC CC 22 FF")
+        #expect(row(close, 3, 0..<13) == "88 22 CC 99 99 AA AA BB BB CC 88 22 FF")
+        #expect(row(close, 9, 0..<13) == "88 22 CC CC CC DD DD EE EE FF 88 22 FF")
+        #expect(row(close, 10, 0..<13) == "88 22 CC 88 88 88 88 88 88 88 88 22 FF")
+        #expect(row(close, 12, 0..<13) == "CC FF FF FF FF FF FF FF FF FF FF FF FF")
+        #expect(row(zoom, 3, 0..<13) == "88 22 CC 99 99 AA AA 22 BB CC 88 22 FF")
+        #expect(row(zoom, 7, 0..<13) == "88 22 22 22 22 22 22 22 DD EE 88 22 FF")
+        #expect(row(collapse, 5, 0..<13) == "88 22 22 22 22 22 22 22 22 22 22 22 FF")
+        #expect(row(collapse, 6, 0..<13) == "88 22 CC AA BB BB CC CC DD DD 88 22 FF")
+    }
+    @Test func pressedBoxesLookDifferent() {
         func pixels(_ kind: TitleBarBox, _ pressed: Bool) -> Data {
             let s = CGSize(width: 13, height: 13)
-            return Canvas(s, scale: scale) { skin.drawBox(kind, in: CGRect(origin: .zero, size: s), pressed: pressed) }.rep.tiffRepresentation!
+            return Canvas(s, scale: 1) { skin.drawBox(kind, in: CGRect(origin: .zero, size: s), pressed: pressed) }.rep.tiffRepresentation!
         }
-        #expect(Set(TitleBarBox.allCases.map { pixels($0, false) }).count == 3)
         for kind in TitleBarBox.allCases { #expect(pixels(kind, false) != pixels(kind, true)) }
     }
-    @Test func scrollKnobIsOnlyDrawnWhenThereIsSomethingToScroll() {
-        let track = CGRect(x: 0, y: 0, width: 16, height: 100), knob = CGRect(x: 0, y: 30, width: 16, height: 30)
-        let on = Canvas(track.size, scale: 1) { skin.drawScroller(track: track, knob: knob, vertical: true) }
-        let off = Canvas(track.size, scale: 1) { skin.drawScroller(track: track, knob: nil, vertical: true) }
-        #expect(on.rgb(8, 36) != on.rgb(8, 10))
-        #expect(off.rgb(8, 36) == off.rgb(8, 10))
+    @Test func onlyActiveTitleBarsHaveRidges() {
+        let bar = CGRect(x: 0, y: 0, width: 200, height: 22)
+        func draw(_ active: Bool) -> Canvas {
+            Canvas(bar.size, scale: 1) {
+                NSColor(hex: 0xCCCCCC).setFill()
+                bar.fill()
+                skin.drawTitle("Hi", icon: nil, in: bar, ridges: 21...163, font: font, active: active)
+            }
+        }
+        #expect(column(draw(true), 30, 3..<17) == "CC FF 77 FF 77 FF 77 FF 77 FF 77 FF 77 CC")
+        #expect(row(draw(true), 5, 20..<23) == "CC CC 77")
+        #expect(row(draw(true), 4, 160..<164) == "FF FF CC CC")
+        #expect(Set(column(draw(false), 30, 3..<17).split(separator: " ")) == ["CC"])
+    }
+    @Test func infoBarMatchesMacOS9() {
+        let bar = CGRect(x: 0, y: 0, width: 100, height: skin.metrics.infoBarHeight)
+        let on = Canvas(bar.size, scale: 1) { skin.drawInfoBar(in: bar, active: true, showsGrid: true) }
+        let off = Canvas(bar.size, scale: 1) { skin.drawInfoBar(in: bar, active: false, showsGrid: true) }
+        #expect(row(on, 0, 97..<100) == "FF FF DD")
+        #expect(row(on, 4, 0..<10) == "FF DD DD DD AA DD DD DD AA DD")
+        #expect(column(on, 50, 17..<21) == "DD DD AA 00")
+        #expect(row(off, 4, 0..<10) == "EE EE EE EE AA EE EE EE AA EE")
+        #expect(column(off, 50, 17..<21) == "EE EE EE 55")
+    }
+    @Test func verticalScrollerMatchesMacOS9() {
+        let bar = CGRect(x: 0, y: 0, width: 15, height: 100)
+        let c = Canvas(bar.size, scale: 1) { skin.drawScroller(ScrollerState(knob: 0..<30), in: bar, vertical: true, active: true) }
+        #expect(row(c, 0, 0..<15) == "00 EE" + String(repeating: " CCCCFF", count: 12) + " 9999FF")
+        #expect(row(c, 5, 0..<3) == "00 CCCCFF 9999FF")
+        #expect(row(c, 11, 0..<15) == "00 CCCCFF 9999FF 9999FF EE" + String(repeating: " CCCCFF", count: 6) + " 9999FF 9999FF 9999FF 6666CC")
+        #expect(row(c, 12, 3..<13) == "9999FF 9999FF" + String(repeating: " 333399", count: 7) + " 9999FF")
+        #expect(column(c, 7, 29..<34) == "6666CC 00 77 88 AA")
+        #expect(row(c, 40, 0..<15) == "00 77 88 AA AA AA AA AA AA AA AA AA AA BB CC")
+        // Both arrows are at the bottom.
+        #expect(row(c, 70, 0..<15) == Array(repeating: "00", count: 15).joined(separator: " "))
+        #expect(row(c, 76, 0..<15) == "00 FF DD DD DD DD DD 00 00 DD DD DD DD DD BB")
+        #expect(row(c, 79, 0..<15) == "00 FF DD DD 00 00 00 00 00 00 00 00 DD DD BB")
+        #expect(row(c, 91, 0..<15) == "00 FF DD DD 00 00 00 00 00 00 00 00 DD DD BB")
+        #expect(row(c, 99, 0..<15) == "00 DD BB BB BB BB BB BB BB BB BB BB BB BB BB")
+    }
+    @Test func scrollersWithNothingToScrollAreFlat() {
+        let bar = CGRect(x: 0, y: 0, width: 100, height: 15)
+        func draw(_ active: Bool) -> Canvas {
+            Canvas(bar.size, scale: 1) { skin.drawScroller(ScrollerState(knob: nil), in: bar, vertical: false, active: active) }
+        }
+        #expect(row(draw(true), 7, 68..<100) == "EE EE 55 EE EE EE EE EE 88 88 88 88 EE EE EE EE EE 88 EE EE EE EE EE 88 88 88 88 EE EE EE EE EE")
+        #expect(column(draw(true), 30, 0..<3) == "00 EE EE")
+        #expect(Set(row(draw(false), 7, 0..<100).split(separator: " ")) == ["EE"])
+        #expect(column(draw(false), 30, 0..<3) == "55 EE EE")
+    }
+    /// The label under a folder on a Mac OS 9 screen.
+    @Test func namesMatchMacOS9() {
+        let real = """
+            .....................................................
+            .....................................................
+            .###........................................#........
+            .#..#.......................................#........
+            .#...#..##...##...#..#..###.##...##...###..###..##...
+            .#...#.#..#.#..#..#..#..#..#..#.#..#..#..#..#..#..#..
+            .#...#.#..#.#.....#..#..#..#..#.####..#..#..#...##...
+            .#...#.#..#.#.....#..#..#..#..#.#.....#..#..#.....#..
+            .#..#..#..#.#..#..#..#..#..#..#.#..#..#..#..#..#..#..
+            .###....##...##....###..#..#..#..##...#..#...#..##...
+            .....................................................
+            .....................................................
+            .....................................................
+            """
+        let area = CGRect(x: 0, y: 0, width: 53, height: 13)
+        let c = Canvas(area.size, scale: 1) {
+            NSColor.white.setFill()
+            area.fill()
+            SkinText.drawLine(SkinText.attributed("Documents", font: font, color: .black), in: area, font: font)
+        }
+        let ours = (0..<13).map { y in (0..<53).map { c.rgb($0, y) == black ? "#" : "." }.joined() }.joined(separator: "\n")
+        #expect(ours == real)
+    }
+    @Test func pixelTextIsCrispAtEveryScale() {
+        let area = CGRect(x: 0, y: 0, width: 80, height: 13)
+        func draw(_ scale: Int) -> Canvas {
+            Canvas(area.size, scale: scale) {
+                NSColor.white.setFill()
+                area.fill()
+                SkinText.drawLine(SkinText.attributed("Documents", font: font, color: .black), in: area, font: font)
+            }
+        }
+        let one = draw(1), two = draw(2)
+        for y in 0..<13 {
+            #expect(Set(row(one, y, 0..<80).split(separator: " ")).isSubset(of: ["00", "FF"]))
+            #expect(row(one, y, 0..<80) == row(two, y, 0..<80))
+        }
+    }
+    @Test func emojiAndLongNamesStillDraw() {
+        #expect(SkinText.width(SkinText.attributed("🎉", font: font, color: .black), font: font) > 0)
+        let short = PixelText.shortened("A document with quite a long name.rtf", font.font, to: 100)
+        #expect(short.contains("…") && short.hasPrefix("A doc") && short.hasSuffix(".rtf"))
+        #expect(PixelText.width(short, font.font)! <= 100)
     }
     /// With tightening on, macOS draws Geneva's letters on top of each other.
     @Test func longNamesAreShortenedWithoutSquashingLetters() throws {
         let font = FontResolver.installed.resolve(.views, choice: nil, defaults: skin.defaultFonts)
-        for wraps in [true, false] {
-            let text = SkinText.attributed("A long name", font: font, color: .black, wraps: wraps)
-            let style = try #require(text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
-            #expect(!style.allowsDefaultTighteningForTruncation)
-        }
+        let text = SkinText.attributed("A long name", font: font, color: .black)
+        let style = try #require(text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(!style.allowsDefaultTighteningForTruncation)
     }
     @Test func aliasBadgeSitsAtTheBottomLeft() {
         let s = CGSize(width: 32, height: 32)
         let c = Canvas(s, scale: 1) { skin.drawAliasBadge(in: CGRect(origin: .zero, size: s)) }
-        #expect(c.rep.colorAt(x: 3, y: 28)!.alphaComponent == 1)
+        #expect(c.rep.colorAt(x: 6, y: 26)!.alphaComponent == 1)
         #expect(c.rep.colorAt(x: 28, y: 3)!.alphaComponent == 0)
     }
     @Test func folderIconIsVisibleAndCentred() {
         let c = Canvas(CGSize(width: 32, height: 32), scale: 1) { skin.drawFolderIcon(in: CGRect(x: 0, y: 0, width: 32, height: 32)) }
-        #expect(c.rep.colorAt(x: 16, y: 18)!.alphaComponent == 1)
+        #expect(c.rep.colorAt(x: 12, y: 18)!.alphaComponent == 1)
         #expect(c.rep.colorAt(x: 0, y: 0)!.alphaComponent == 0)
     }
 }

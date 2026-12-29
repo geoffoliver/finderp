@@ -207,6 +207,9 @@ views, shade a window, and see a file added elsewhere appear by itself.
    including Open With, Quick Look, Get Info, Share, Services and labels.
 5. Get Info window, Quick Look, progress and conflict windows.
 6. Trash window and Empty Trash with confirmation.
+7. Labels are the Mac's own tags: show them on icons and in lists, set them
+   from menus, and never keep a separate list (Geoff, 2026-12-29).
+8. Settings for spring-loaded folders (on or off, and the delay).
 
 **Done when:** a normal session of organising files never needs Apple's Finder.
 
@@ -222,7 +225,7 @@ a clear error, and the rest of the app stays responsive.
 
 ### Stage 4: settings and System 7
 
-1. More settings: skin, icon size, windows per folder, start folder, hidden
+1. More settings: skin, icon size, calculated folder sizes, windows per folder, start folder, hidden
    files, extensions, windowshade on double-click.
 2. System 7 skin, switching live.
 3. Search, using Spotlight where indexed and a cancellable name search elsewhere.
@@ -233,6 +236,20 @@ a clear error, and the rest of the app stays responsive.
 Aqua skin (pinstripes, gel buttons, column view), then optional interface
 sounds, popup folder tabs, and skinned context menus. All artwork is drawn
 fresh.
+
+## Matching Mac OS 9
+
+Geoff runs Mac OS 9 in SheepShaver, and the Platinum skin is measured from it.
+`PlatinumSkinTests` holds the drawing to pixel values read from its screen, so
+change those only against a new capture. Icons are drawn fresh in the same style.
+
+- Text is drawn in whole points without smoothing, using Geneva 10's original
+  letter widths. "Smooth text" in Settings gives ordinary macOS text.
+- Command-clicking a title shows the folders above it.
+- Windows open and close with six outlines, each 1.4 times as far along.
+- The Settings window is an ordinary macOS window (Geoff, 2026-12-29).
+- Not yet compared with the real thing: list view headers, pressed scroll
+  arrows, and collapsed windows.
 
 ## Working rules
 

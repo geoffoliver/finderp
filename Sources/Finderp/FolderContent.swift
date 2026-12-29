@@ -9,6 +9,16 @@ protocol FolderContent: NSViewController {
     /// The size that would show everything, including scroll bars.
     var idealSize: CGSize { get }
     var onOpen: (([FileItem]) -> Void)? { get set }
+    /// Where an item's icon is on screen, or nil if it cannot be seen.
+    func iconFrame(for url: URL) -> CGRect?
     func show(_ items: [FileItem])
     func appearanceChanged()
+}
+
+extension NSView {
+    /// Converts to screen coordinates, or nil if scrolled or hidden out of sight.
+    func onScreen(_ rect: CGRect) -> CGRect? {
+        guard let window, window.isVisible, !isHiddenOrHasHiddenAncestor, visibleRect.intersects(rect) else { return nil }
+        return window.convertToScreen(convert(rect, to: nil))
+    }
 }

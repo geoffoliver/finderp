@@ -6,12 +6,14 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
     var onOpen: (([FileItem]) -> Void)?
 
     private let look: SkinAppearance
+    private let preferences: Preferences
     private let collection = IconCollectionView()
     private let grid = IconGridLayout()
     private var items: [FileItem] = []
 
-    init(look: SkinAppearance) {
+    init(look: SkinAppearance, preferences: Preferences) {
         self.look = look
+        self.preferences = preferences
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -33,9 +35,8 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
         view = SkinnedScrollView(document: collection, look: look)
     }
 
-    private var cellSize: CGSize {
-        CGSize(width: 104, height: 32 + 8 + 2 * SkinText.lineHeight(look.font(.views)) + 8)
-    }
+    /// Spacing measured from Mac OS 9, stretched for larger fonts.
+    private var cellSize: CGSize { CGSize(width: preferences.gridSpacing == .wide ? 128 : 96, height: max(64, 51 + SkinText.lineHeight(look.font(.views)))) }
 
     var focusView: NSView { collection }
 
@@ -48,6 +49,12 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
     var selectedURLs: Set<URL> {
         get { Set(collection.selectionIndexPaths.map { items[$0.item].url }) }
         set { collection.selectionIndexPaths = Set(items.indices.filter { newValue.contains(items[$0].url) }.map { IndexPath(item: $0, section: 0) }) }
+    }
+
+    func iconFrame(for url: URL) -> CGRect? {
+        guard let index = items.firstIndex(where: { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }),
+              let cell = grid.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else { return nil }
+        return collection.onScreen(CGRect(x: floor(cell.midX) - 16, y: cell.minY + 4, width: 32, height: 32))
     }
 
     func show(_ new: [FileItem]) {
@@ -125,9 +132,9 @@ final class IconCollectionView: NSCollectionView {
 }
 
 final class IconGridLayout: NSCollectionViewLayout {
-    var cell = CGSize(width: 104, height: 80)
-    let inset: CGFloat = 8
-    private(set) var grid = IconGrid(cell: CGSize(width: 104, height: 80), inset: 8, width: 100, count: 0)
+    var cell = CGSize(width: 128, height: 64)
+    let inset: CGFloat = 0
+    private(set) var grid = IconGrid(cell: CGSize(width: 128, height: 64), inset: 0, width: 100, count: 0)
 
     override func prepare() {
         guard let collectionView else { return }
@@ -205,11 +212,9 @@ final class IconCellView: NSView {
 
     private func label(_ item: FileItem, _ look: SkinAppearance) -> (text: NSAttributedString, rect: CGRect) {
         let p = look.skin.palette, font = look.font(.views)
-        let text = SkinText.attributed(item.name, font: font, color: isSelected ? p.selectedText : p.text, alignment: .center, wraps: true, slanted: item.isAlias)
-        let limit = CGSize(width: bounds.width - 8, height: 2 * SkinText.lineHeight(font))
-        let size = text.boundingRect(with: limit, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]).size
-        let width = min(limit.width, ceil(size.width)), height = min(limit.height, ceil(size.height))
-        return (text, CGRect(x: floor(bounds.midX - width / 2), y: 39, width: width, height: height))
+        let text = SkinText.attributed(item.name, font: font, color: isSelected ? p.selectedText : p.text, alignment: .center, slanted: item.isAlias)
+        let width = min(bounds.width - 4, SkinText.width(text, font: font) + 4)
+        return (text, CGRect(x: floor(bounds.midX - width / 2), y: iconRect.maxY, width: width, height: SkinText.lineHeight(font)))
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -218,15 +223,15 @@ final class IconCellView: NSView {
         let (text, rect) = label(item, look)
         if isSelected {
             look.skin.palette.selection.setFill()
-            rect.insetBy(dx: -2, dy: 0).fill()
+            rect.fill()
         }
-        SkinText.draw(text, in: rect, font: look.font(.views))
+        SkinText.drawLine(text, in: rect.insetBy(dx: 2, dy: 0), font: look.font(.views))
     }
 
     /// Only the icon and its name can be clicked. The gaps start a selection rectangle.
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let item, let look, let superview else { return nil }
         let p = convert(point, from: superview)
-        return iconRect.contains(p) || label(item, look).rect.insetBy(dx: -2, dy: 0).contains(p) ? self : nil
+        return iconRect.contains(p) || label(item, look).rect.contains(p) ? self : nil
     }
 }

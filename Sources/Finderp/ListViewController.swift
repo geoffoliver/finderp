@@ -360,7 +360,7 @@ final class ListCellView: NSView {
             text = switch node.note { case .failed(let message): message; default: "Loading…" }
         case (let item?, .name):
             text = item.name
-            icon = IconStore.shared.icon(for: item, skin: look.skin) { [weak self] image in
+            icon = IconStore.shared.icon(for: item, size: 16, skin: look.skin) { [weak self] image in
                 guard self?.node?.item?.url == item.url else { return }
                 self?.icon = image
                 self?.needsDisplay = true

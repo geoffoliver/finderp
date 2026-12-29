@@ -291,12 +291,22 @@ import Testing
         #expect(row(c, 5, 8..<12) == "EE EE DD DD" && row(c, 5, 28..<32) == "DD DD EE EE")
         #expect(column(c, 15, 16..<21) == "DD DD FF DD DD" && column(c, 50, 16..<21) == "EE EE FF EE EE")
     }
-    @Test func openFolderIconIsDotted() {
-        let r = CGRect(x: 0, y: 0, width: 16, height: 16)
+    /// The rules seen in docs/reference/icon-open.png and list-view.png: lines
+    /// and dots stay one point wide at both sizes, and the shadow is included.
+    @Test(arguments: [16, 32]) func openFolderIconIsFinelyDotted(size: Int) {
+        let r = CGRect(x: 0, y: 0, width: size, height: size)
         let c = Canvas(r.size, scale: 1) { skin.drawOpenFolderIcon(in: r) }
-        let middle = Set((5..<9).flatMap { y in (4..<9).map { x in hex(c.rgb(x, y)) } })
-        #expect(middle == ["00", "CCCCFF"])
-        #expect(c.rep.colorAt(x: 15, y: 0)!.alphaComponent == 0)
+        func inside(_ x: Int, _ y: Int) -> Bool { (0..<size).contains(x) && (0..<size).contains(y) && c.rep.colorAt(x: x, y: y)!.alphaComponent > 0 }
+        for y in 0..<size {
+            for x in 0..<size where inside(x, y) {
+                let isEdge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)
+                #expect(hex(c.rgb(x, y)) == (isEdge || (x + 2 * (y % 2)) % 4 == 0 ? "00" : "CCCCFF"), "\(x), \(y)")
+            }
+        }
+        // The shadow reaches past the folder's right side, but only low down.
+        let part = size / 16
+        #expect(inside(14 * part, 13 * part) && !inside(14 * part, 7 * part) && !inside(15 * part, 0))
+        #expect(inside(0, 5 * part) && inside(5 * part, 8 * part))
     }
     /// The first column of each run of ink, then the last column, read from
     /// docs/reference/list-expanded.png.

@@ -203,7 +203,7 @@ final class IconCellView: NSView {
     func show(_ item: FileItem, look: SkinAppearance) {
         self.item = item
         self.look = look
-        icon = IconStore.shared.icon(for: item, skin: look.skin) { [weak self] image in
+        icon = IconStore.shared.icon(for: item, size: 32, skin: look.skin) { [weak self] image in
             guard self?.item?.url == item.url else { return }
             self?.icon = image
             self?.needsDisplay = true

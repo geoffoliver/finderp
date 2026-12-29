@@ -317,18 +317,23 @@ public final class PlatinumSkin: Skin {
         }
     }
 
-    /// The same folder as an outline filled with dots.
+    /// The outline of the folder and its shadow, filled with dots. Lines and dots
+    /// are a point wide at any size, so `rect` must be the size it is seen at.
     public func drawOpenFolderIcon(in rect: CGRect) {
-        icon(in: rect) { path in
-            let shapes = [path([(2.5, 5), (2.5, 0.5), (4.5, 0.5), (14, 4.5), (16, 4.3), (19, 4.8), (22, 6.5), (24.5, 10), (24.5, 30.5), (22.5, 31.5)]),
-                          path([(0.5, 2.5), (1.5, 2.5), (21.5, 12), (21.5, 31), (0.5, 21.3)])]
-            // Drawn in blocks that are one point wide in a 16 point icon.
-            func inside(_ x: Int, _ y: Int) -> Bool { shapes.contains { $0.contains(CGPoint(x: x * 2 + 1, y: y * 2 + 1)) } }
-            for y in 0..<16 {
-                for x in 0..<16 where inside(x, y) {
-                    let isEdge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)
-                    fill(CGRect(x: x * 2, y: y * 2, width: 2, height: 2), isEdge || (x + 2 * (y % 2)) % 4 == 0 ? outline : accentLight)
-                }
+        let size = Int(rect.width), unit = 32 / CGFloat(max(1, size))
+        let outer: [(CGFloat, CGFloat)] = [
+            (0, 2), (2, 2), (2, 0), (5.5, 0), (14, 4.2), (18, 4), (22, 5.8), (25, 9), (25, 20.5),
+            (28, 21), (31, 24.5), (30.5, 28), (27.5, 30.5), (26.5, 32), (21, 32), (0, 21.8),
+        ]
+        let shape = NSBezierPath()
+        for (i, p) in outer.enumerated() { i == 0 ? shape.move(to: CGPoint(x: p.0, y: p.1)) : shape.line(to: CGPoint(x: p.0, y: p.1)) }
+        shape.close()
+        func inside(_ x: Int, _ y: Int) -> Bool { shape.contains(CGPoint(x: (CGFloat(x) + 0.5) * unit, y: (CGFloat(y) + 0.5) * unit)) }
+        for y in 0..<size {
+            for x in 0..<size where inside(x, y) {
+                let isEdge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)
+                fill(CGRect(x: rect.minX + CGFloat(x), y: rect.minY + CGFloat(y), width: 1, height: 1),
+                     isEdge || (x + 2 * (y % 2)) % 4 == 0 ? outline : accentLight)
             }
         }
     }

@@ -25,9 +25,10 @@ final class IconStore {
 
     /// Returns something to show now. If a better icon has to be read from
     /// disk, `later` is called with it.
-    func icon(for item: FileItem, skin: any Skin, later: @escaping (NSImage) -> Void) -> NSImage {
+    /// `size` is how large it will be drawn, which matters for dotted icons.
+    func icon(for item: FileItem, size: CGFloat, skin: any Skin, later: @escaping (NSImage) -> Void) -> NSImage {
         if item.kind == .folder, item.isVolume { return diskIcon(skin) }
-        if item.kind == .folder { return folderIcon(skin, isOpen: OpenFolders.shared.contains(item.url)) }
+        if item.kind == .folder { return OpenFolders.shared.contains(item.url) ? openFolderIcon(skin, size: size) : folderIcon(skin) }
         let key = "\(item.isAlias ? skin.id : "")|\(item.url.path)|\(item.modified?.timeIntervalSinceReferenceDate ?? 0)"
         if let image = cache.object(forKey: key as NSString) { return image }
         if waiting[key] != nil {
@@ -70,12 +71,23 @@ final class IconStore {
         return image
     }
 
-    private func folderIcon(_ skin: any Skin, alias: Bool = false, isOpen: Bool = false) -> NSImage {
-        let key = skin.id + (alias ? "|alias" : isOpen ? "|open" : "")
+    private func openFolderIcon(_ skin: any Skin, size: CGFloat) -> NSImage {
+        let key = "\(skin.id)|open|\(size)"
+        if let image = folderIcons[key] { return image }
+        let image = NSImage(size: CGSize(width: size, height: size), flipped: true) { rect in
+            MainActor.assumeIsolated { skin.drawOpenFolderIcon(in: rect) }
+            return true
+        }
+        folderIcons[key] = image
+        return image
+    }
+
+    private func folderIcon(_ skin: any Skin, alias: Bool = false) -> NSImage {
+        let key = skin.id + (alias ? "|alias" : "")
         if let image = folderIcons[key] { return image }
         let image = NSImage(size: CGSize(width: 32, height: 32), flipped: true) { rect in
             MainActor.assumeIsolated {
-                if isOpen { skin.drawOpenFolderIcon(in: rect) } else { skin.drawFolderIcon(in: rect) }
+                skin.drawFolderIcon(in: rect)
                 if alias { skin.drawAliasBadge(in: rect) }
             }
             return true

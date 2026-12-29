@@ -355,6 +355,8 @@ extension WindowTests { @MainActor @Suite(.serialized) final class FolderWindowT
         let c = try await show(folder, .list, count: 8), other = try await show(inside, .icons)
         #expect(OpenFolders.shared.contains(inside))
         try await snapshot(c, "open-folder")
+        c.viewAsIcons(nil)
+        try await snapshot(c, "open-folder-icons")
         other.window?.close()
         #expect(!OpenFolders.shared.contains(inside))
         finish()

@@ -31,6 +31,7 @@ Each needs one screenshot, taken the same way:
 - A list window behind another one, for its inactive headings
 - A collapsed (windowshaded) window
 - A scroll arrow and the sort button while held down (hard to catch; optional)
+- Any name with a "j" in it. Ours touches the next letter, as in "Projects"
 
 ## The computer
 

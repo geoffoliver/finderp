@@ -6,7 +6,7 @@ import AppKit
 public final class PlatinumSkin: Skin {
     public let id = "platinum"
     public let name = "Platinum"
-    public let metrics = SkinMetrics(titleBarHeight: 22, border: 6, boxSize: 13, boxInset: 4, scrollerWidth: 15, infoBarHeight: 21, headerHeight: 18, shadow: 1)
+    public let metrics = SkinMetrics(titleBarHeight: 22, border: 6, boxSize: 13, boxInset: 4, scrollerWidth: 15, infoBarHeight: 21, headerHeight: 21, shadow: 1)
     public let defaultFonts = SkinFonts(system: FontChoice(family: "Charcoal", size: 12, smooth: false), views: FontChoice(family: "Geneva", size: 10, smooth: false))
     public let palette: SkinPalette
 
@@ -21,7 +21,8 @@ public final class PlatinumSkin: Skin {
         palette = SkinPalette(
             window: NSColor(hex: 0xDDDDDD), content: NSColor(hex: 0xFFFFFF), text: NSColor(hex: 0x000000),
             inactiveText: NSColor(hex: 0x777777), selection: NSColor(hex: 0x000000), selectedText: NSColor(hex: 0xFFFFFF),
-            rowSelection: NSColor(hex: 0xCCCCFF), rowSelectedText: NSColor(hex: 0x000000), line: NSColor(hex: 0x000000))
+            line: NSColor(hex: 0x000000),
+            list: NSColor(hex: 0xEEEEEE), listSorted: NSColor(hex: 0xDDDDDD), listLine: NSColor(hex: 0xFFFFFF))
     }
 
     // MARK: Window
@@ -210,18 +211,62 @@ public final class PlatinumSkin: Skin {
 
     // MARK: Lists and icons
 
-    public func drawHeaderCell(_ title: String, in rect: CGRect, sorted: Bool, ascending: Bool, font: ResolvedFont) {
-        fill(rect, sorted ? track : inactiveFace)
-        bevel(CGRect(x: rect.minX, y: rect.minY, width: rect.width - 1, height: rect.height - 1),
-              topLeft: sorted ? NSColor(hex: 0xCCCCCC) : light, bottomRight: sorted ? dark : shade)
-        fill(CGRect(x: rect.minX, y: rect.maxY - 1, width: rect.width, height: 1), outline)
-        fill(CGRect(x: rect.maxX - 1, y: rect.minY, width: 1, height: rect.height), outline)
+    public func drawHeading(_ title: String, in r: CGRect, sorted: Bool, alignment: NSTextAlignment, indent: CGFloat, font: ResolvedFont) {
+        guard r.width >= 4, r.height >= 4 else { return }
+        func grey(_ level: UInt32) -> NSColor { NSColor(hex: level * 0x111111) }
+        func dot(_ x: CGFloat, _ y: CGFloat, _ level: UInt32) { fill(CGRect(x: x, y: y, width: 1, height: 1), grey(level)) }
+        let edges: [UInt32] = sorted ? [0x1, 0x5, 0x8, 0xA, 0x4] : [0x6, 0xF, 0xC, 0x8, 0x3]
+        fill(r, grey(edges[2]))
+        // The outer line, then a bevel inside it. A sorted heading is pressed in.
+        bevel(r, topLeft: grey(edges[0]), bottomRight: grey(edges[4]))
+        bevel(r.insetBy(dx: 1, dy: 1), topLeft: grey(edges[1]), bottomRight: grey(edges[3]))
+        let right = r.maxX - 1, bottom = r.maxY - 1
+        dot(right, r.minY, sorted ? 0x2 : 0x5)
+        dot(r.minX, bottom, sorted ? 0x2 : 0x5)
+        dot(right - 1, r.minY + 1, sorted ? 0x7 : 0xC)
+        dot(r.minX + 1, bottom - 1, sorted ? 0x7 : 0xC)
         guard !title.isEmpty else { return }
-        let text = SkinText.attributed(title, font: font, color: palette.text)
-        SkinText.drawLine(text, in: CGRect(x: rect.minX + 6, y: rect.minY, width: max(0, rect.width - (sorted ? 22 : 10)), height: rect.height - 1), font: font)
-        if sorted, rect.width > 30 {
-            drawTriangle(up: ascending, centre: CGPoint(x: rect.maxX - 10, y: floor(rect.midY)), color: outline)
+        let text = SkinText.attributed(title, font: font, color: palette.text, alignment: alignment)
+        SkinText.drawLine(text, in: CGRect(x: r.minX + indent, y: r.minY, width: max(0, r.width - indent - 5), height: r.height), font: font)
+    }
+
+    public func drawSortButton(in r: CGRect, ascending: Bool, pressed: Bool) {
+        func grey(_ level: UInt32) -> NSColor { NSColor(hex: level * 0x111111) }
+        fill(r, grey(pressed ? 0x8 : 0xC))
+        let face = CGRect(x: r.minX + 1, y: r.minY + 1, width: r.width - 1, height: r.height - 2)
+        bevel(face, topLeft: grey(pressed ? 0x5 : 0xF), bottomRight: grey(pressed ? 0xA : 0x8))
+        corners(face, grey(pressed ? 0x7 : 0xC))
+        fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: 1), grey(0x6))
+        fill(CGRect(x: r.minX, y: r.minY, width: 1, height: r.height - 1), grey(0x6))
+        fill(CGRect(x: r.minX, y: r.maxY - 1, width: r.width, height: 1), grey(0x5))
+        fill(CGRect(x: r.minX, y: r.maxY - 1, width: 1, height: 1), outline)
+        // Four bars, each with a soft line below it except the longest.
+        let bars: [[UInt32]] = [[0x4, 0x5], [0x4, 0x2, 0x2, 0x0], [0x4, 0x2, 0x1, 0x1, 0x1, 0x0], [0x4, 0x2, 0x1, 0x1, 0x1, 0x1, 0x1, 0x0]]
+        for (i, bar) in (ascending ? bars : bars.reversed()).enumerated() {
+            let x = r.minX + 8 - CGFloat(bar.count / 2), y = r.minY + 6 + CGFloat(i) * 2
+            for (j, level) in bar.enumerated() { fill(CGRect(x: x + CGFloat(j), y: y, width: 1, height: 1), grey(level)) }
+            if i < 3, !pressed { fill(CGRect(x: x, y: y + 1, width: CGFloat(bar.count), height: 1), grey(0xB)) }
         }
+    }
+
+    public func drawTriangle(in rect: CGRect, expanded: Bool) {
+        // k outline, l light edge, a middle, d dark edge, s and t shadow.
+        let shut = ["k", "kk", "klk", "klak", "klaak", "klaadk", "kladkst", "kldkst", "kakst", "kkst", "kst", "t"].map { "    " + $0 }
+        let open = ["", "", "", "", "kkkkkkkkkkk", " kllllllakst", "  kaaaadkst", "   kaadkst", "    kdkst", "     kst", "      t"]
+        let colors: [Character: NSColor] = ["k": outline, "l": accentLight, "a": accent, "d": accentDark, "s": boxEdge, "t": NSColor(hex: 0xBBBBBB)]
+        for (y, row) in (expanded ? open : shut).enumerated() {
+            for (x, mark) in row.enumerated() {
+                if let color = colors[mark] { fill(CGRect(x: rect.minX + CGFloat(x), y: rect.minY + CGFloat(y), width: 1, height: 1), color) }
+            }
+        }
+    }
+
+    public func drawListBackground(in rect: CGRect, sorted: Range<CGFloat>?, rowLine: CGFloat?) {
+        fill(rect, palette.list)
+        if let sorted {
+            fill(rect.intersection(CGRect(x: sorted.lowerBound, y: rect.minY, width: sorted.upperBound - sorted.lowerBound, height: rect.height)), palette.listSorted)
+        }
+        if let rowLine { fill(CGRect(x: rect.minX, y: rowLine, width: rect.width, height: 1), palette.listLine) }
     }
 
     /// Draws in a 32 by 32 space stretched over `rect`.
@@ -272,6 +317,22 @@ public final class PlatinumSkin: Skin {
         }
     }
 
+    /// The same folder as an outline filled with dots.
+    public func drawOpenFolderIcon(in rect: CGRect) {
+        icon(in: rect) { path in
+            let shapes = [path([(2.5, 5), (2.5, 0.5), (4.5, 0.5), (14, 4.5), (16, 4.3), (19, 4.8), (22, 6.5), (24.5, 10), (24.5, 30.5), (22.5, 31.5)]),
+                          path([(0.5, 2.5), (1.5, 2.5), (21.5, 12), (21.5, 31), (0.5, 21.3)])]
+            // Drawn in blocks that are one point wide in a 16 point icon.
+            func inside(_ x: Int, _ y: Int) -> Bool { shapes.contains { $0.contains(CGPoint(x: x * 2 + 1, y: y * 2 + 1)) } }
+            for y in 0..<16 {
+                for x in 0..<16 where inside(x, y) {
+                    let isEdge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)
+                    fill(CGRect(x: x * 2, y: y * 2, width: 2, height: 2), isEdge || (x + 2 * (y % 2)) % 4 == 0 ? outline : accentLight)
+                }
+            }
+        }
+    }
+
     public func drawDiskIcon(in rect: CGRect) {
         icon(in: rect) { path in
             let body = path([(1, 10), (31, 10), (31, 21), (1, 21)])
@@ -281,6 +342,23 @@ public final class PlatinumSkin: Skin {
             body.lineWidth = 2
             body.stroke()
             fill(CGRect(x: 4, y: 16, width: 2, height: 2), outline)
+        }
+    }
+
+    /// A small all-in-one Mac, in blocks one point wide in a 16 point icon.
+    public func drawComputerIcon(in rect: CGRect) {
+        icon(in: rect) { _ in
+            @MainActor func block(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: NSColor) { fill(CGRect(x: x * 2, y: y * 2, width: w * 2, height: h * 2), color) }
+            block(3, 1, 10, 13, outline)
+            block(2, 2, 12, 11, outline)
+            block(3, 2, 10, 11, inactiveFace)
+            block(3, 2, 9, 1, light)
+            block(3, 2, 1, 10, light)
+            block(12, 3, 1, 10, shade)
+            block(4, 4, 8, 5, outline)
+            block(5, 4, 6, 5, accentLight)
+            block(8, 11, 3, 1, outline)
+            block(3, 14, 10, 1, outline)
         }
     }
 
@@ -316,12 +394,5 @@ public final class PlatinumSkin: Skin {
     private func corners(_ r: CGRect, _ color: NSColor) {
         fill(CGRect(x: r.maxX - 1, y: r.minY, width: 1, height: 1), color)
         fill(CGRect(x: r.minX, y: r.maxY - 1, width: 1, height: 1), color)
-    }
-
-    private func drawTriangle(up: Bool, centre: CGPoint, color: NSColor) {
-        for i in 0..<4 {
-            let n = CGFloat(i)
-            fill(CGRect(x: centre.x - n, y: up ? centre.y - 2 + n : centre.y + 1 - n, width: 2 * n + 1, height: 1), color)
-        }
     }
 }

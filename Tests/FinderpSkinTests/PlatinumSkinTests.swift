@@ -216,4 +216,101 @@ import Testing
         #expect(c.rep.colorAt(x: 12, y: 18)!.alphaComponent == 1)
         #expect(c.rep.colorAt(x: 0, y: 0)!.alphaComponent == 0)
     }
+    // MARK: Lists
+
+    /// The first and last black pixel across a drawing, below its top line.
+    func ink(_ c: Canvas, _ x: Range<Int>, _ y: Range<Int>) -> ClosedRange<Int>? {
+        let marked = x.filter { x in y.contains { c.rgb(x, $0) == black } }
+        return marked.first.map { $0...marked.last! }
+    }
+    @Test func headingsMatchMacOS9() {
+        func draw(_ title: String, _ width: CGFloat, sorted: Bool = false, right: Bool = false, indent: CGFloat = 7) -> Canvas {
+            let r = CGRect(x: 0, y: 0, width: width, height: skin.metrics.headerHeight)
+            return Canvas(r.size, scale: 1) { skin.drawHeading(title, in: r, sorted: sorted, alignment: right ? .right : .left, indent: indent, font: font) }
+        }
+        let name = draw("Name", 214, sorted: true, indent: 43), size = draw("Size", 66, right: true), date = draw("Date Modified", 178)
+        #expect(column(name, 20, 0..<21) == "11 55 " + Array(repeating: "88", count: 17).joined(separator: " ") + " AA 44")
+        #expect(column(date, 170, 0..<21) == "66 FF " + Array(repeating: "CC", count: 17).joined(separator: " ") + " 88 33")
+        #expect(row(name, 10, 0..<4) == "11 55 88 88" && row(name, 10, 210..<214) == "88 88 AA 44")
+        #expect(row(date, 10, 0..<4) == "66 FF CC CC" && row(date, 10, 174..<178) == "CC CC 88 33")
+        #expect(row(name, 0, 212..<214) == "11 22" && row(name, 1, 212..<214) == "77 44")
+        #expect(row(name, 19, 0..<3) == "11 77 AA" && row(name, 20, 0..<2) == "22 44")
+        #expect(row(date, 0, 176..<178) == "66 55" && row(date, 1, 175..<178) == "FF CC 33")
+        #expect(row(date, 19, 0..<3) == "66 CC 88" && row(date, 20, 0..<2) == "55 33")
+        #expect(ink(name, 3..<200, 3..<18) == 44...67)
+        #expect(ink(date, 3..<170, 3..<18) == 8...70)
+        #expect(ink(size, 3..<62, 3..<18) == 41...59)
+        #expect(name.rgb(44, 6) == black && name.rgb(44, 13) == black && name.rgb(44, 5) != black && name.rgb(44, 14) != black)
+    }
+    @Test func sortButtonMatchesMacOS9() {
+        let r = CGRect(x: 0, y: 0, width: 15, height: 21)
+        func draw(_ ascending: Bool, _ pressed: Bool = false) -> Canvas { Canvas(r.size, scale: 1) { skin.drawSortButton(in: r, ascending: ascending, pressed: pressed) } }
+        let c = draw(true)
+        #expect(row(c, 0, 0..<15) == Array(repeating: "66", count: 15).joined(separator: " "))
+        #expect(row(c, 1, 0..<15) == "66 " + Array(repeating: "FF", count: 13).joined(separator: " ") + " CC")
+        #expect(row(c, 6, 0..<15) == "66 FF CC CC CC CC CC 44 55 CC CC CC CC CC 88")
+        #expect(row(c, 7, 0..<15) == "66 FF CC CC CC CC CC BB BB CC CC CC CC CC 88")
+        #expect(row(c, 8, 0..<15) == "66 FF CC CC CC CC 44 22 22 00 CC CC CC CC 88")
+        #expect(row(c, 10, 0..<15) == "66 FF CC CC CC 44 22 11 11 11 00 CC CC CC 88")
+        #expect(row(c, 12, 0..<15) == "66 FF CC CC 44 22 11 11 11 11 11 00 CC CC 88")
+        #expect(row(c, 19, 0..<15) == "66 CC " + Array(repeating: "88", count: 13).joined(separator: " "))
+        #expect(row(c, 20, 0..<15) == "00 " + Array(repeating: "55", count: 14).joined(separator: " "))
+        #expect(row(draw(false), 6, 4..<12) == row(c, 12, 4..<12))
+        #expect(row(draw(true, true), 3, 0..<15) != row(c, 3, 0..<15))
+    }
+    @Test func closedTriangleMatchesMacOS9() {
+        let c = triangle(expanded: false)
+        let real = ["00 DD DD DD DD DD DD", "00 00 DD DD DD DD DD", "00 CCCCFF 00 DD DD DD DD", "00 CCCCFF 9999FF 00 DD DD DD",
+                    "00 CCCCFF 9999FF 9999FF 00 DD DD", "00 CCCCFF 9999FF 9999FF 6666CC 00 DD", "00 CCCCFF 9999FF 6666CC 00 88 BB",
+                    "00 CCCCFF 6666CC 00 88 BB DD", "00 9999FF 00 88 BB DD DD", "00 00 88 BB DD DD DD", "00 88 BB DD DD DD DD", "BB DD DD DD DD DD DD"]
+        #expect((0..<12).map { row(c, $0, 4..<11) } == real)
+    }
+    @Test func openTriangleMatchesMacOS9() {
+        let c = triangle(expanded: true)
+        let light = Array(repeating: "CCCCFF", count: 6).joined(separator: " ")
+        #expect(row(c, 3, 0..<13) == Array(repeating: "DD", count: 13).joined(separator: " "))
+        #expect(row(c, 4, 0..<13) == Array(repeating: "00", count: 11).joined(separator: " ") + " DD DD")
+        #expect(row(c, 5, 0..<13) == "DD 00 " + light + " 9999FF 00 88 BB DD")
+        #expect(row(c, 6, 0..<13) == "DD DD 00 9999FF 9999FF 9999FF 9999FF 6666CC 00 88 BB DD DD")
+        #expect(row(c, 7, 0..<13) == "DD DD DD 00 9999FF 9999FF 6666CC 00 88 BB DD DD DD")
+        #expect(row(c, 8, 0..<13) == "DD DD DD DD 00 6666CC 00 88 BB DD DD DD DD")
+        #expect(row(c, 9, 0..<13) == "DD DD DD DD DD 00 88 BB DD DD DD DD DD")
+        #expect(row(c, 10, 0..<13) == "DD DD DD DD DD DD BB DD DD DD DD DD DD")
+    }
+    func triangle(expanded: Bool) -> Canvas {
+        let r = CGRect(x: 0, y: 0, width: 13, height: 12)
+        return Canvas(r.size, scale: 1) {
+            skin.palette.listSorted.setFill()
+            r.fill()
+            skin.drawTriangle(in: r, expanded: expanded)
+        }
+    }
+    @Test func listBackgroundMatchesMacOS9() {
+        let r = CGRect(x: 0, y: 0, width: 60, height: 60)
+        let c = Canvas(r.size, scale: 1) { skin.drawListBackground(in: r, sorted: 10..<30, rowLine: 18) }
+        #expect(row(c, 5, 8..<12) == "EE EE DD DD" && row(c, 5, 28..<32) == "DD DD EE EE")
+        #expect(column(c, 15, 16..<21) == "DD DD FF DD DD" && column(c, 50, 16..<21) == "EE EE FF EE EE")
+    }
+    @Test func openFolderIconIsDotted() {
+        let r = CGRect(x: 0, y: 0, width: 16, height: 16)
+        let c = Canvas(r.size, scale: 1) { skin.drawOpenFolderIcon(in: r) }
+        let middle = Set((5..<9).flatMap { y in (4..<9).map { x in hex(c.rgb(x, y)) } })
+        #expect(middle == ["00", "CCCCFF"])
+        #expect(c.rep.colorAt(x: 15, y: 0)!.alphaComponent == 0)
+    }
+    /// The first column of each run of ink, then the last column, read from
+    /// docs/reference/list-expanded.png.
+    @Test(arguments: [
+        ("Adobe® Photoshop® 6.0", [0, 6, 11, 17, 22, 28, 41, 48, 53, 58, 62, 67, 73, 78, 84, 90, 103, 110, 113, 117]),
+        ("Apple Extras", [0, 7, 13, 19, 22, 31, 36, 42, 47, 52, 57, 60]),
+        ("Application Registry", [0, 7, 13, 19, 23, 26, 31, 36, 41, 44, 50, 59, 65, 70, 76, 79, 84, 89, 94, 98]),
+        ("Installer Logs", [1, 5, 10, 15, 19, 25, 29, 32, 38, 47, 52, 57, 62, 65]),
+        ("Internet", [1, 5, 10, 14, 20, 26, 31, 36, 38]), ("Mozilla", [1, 9, 14, 20, 24, 28, 31, 34]),
+        ("Profiles", [1, 8, 13, 18, 23, 27, 30, 35, 38]), ("System Folder", [0, 6, 12, 17, 21, 27, 39, 44, 50, 53, 58, 64, 67]),
+        ("Utilities", [1, 7, 12, 16, 20, 23, 28, 31, 36, 39]), ("Web Pages", [0, 10, 16, 25, 31, 36, 41, 46, 49]),
+    ]) func lettersAreSpacedAsInMacOS9(name: String, real: [Int]) throws {
+        let raster = try #require(PixelText.raster(name, font.font, slanted: false))
+        let ink = Set(raster.runs.flatMap { $0.rects.flatMap { Int($0.minX)..<Int($0.maxX) } }).sorted()
+        #expect(ink.filter { !ink.contains($0 - 1) } + [ink.last!] == real)
+    }
 }

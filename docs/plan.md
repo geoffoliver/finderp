@@ -1,6 +1,8 @@
 # Finderp: design and plan
 
-Status: **approved by Geoff 2026-12-29.** See `docs/stage-1.md` for current work.
+Status: **approved by Geoff 2026-12-29.** Stage 1 and the Mac OS 9 look are done.
+**Stage 1b, folder expansion and the list view's look, is built and waiting for
+Geoff to try it.** See [list-view.md](list-view.md). Next is Stage 2.
 Written 2026-12-29.
 
 ## What this is and why
@@ -194,6 +196,22 @@ Each stage ends with an app that runs. Check it with Geoff before the next.
 **Done when:** you can browse from home, launch an app, open a document, switch
 views, shade a window, and see a file added elsewhere appear by itself.
 
+### Stage 1b: folder expansion and the list view's look
+
+Approved by Geoff 2026-12-29, to be done before Stage 2 because renaming,
+dragging and selecting must work on items inside expanded folders. Details are
+in [list-view.md](list-view.md).
+
+1. Triangles expand folders in place, to any depth. Each folder loads in the
+   background when expanded, is watched, and sorts with the list.
+2. Arrow keys expand and collapse; Option includes everything inside.
+3. Expanded folders are remembered, and items from several can be selected.
+4. Match Mac OS 9's list view: grey rows, darker sorted column, sort direction
+   button, column alignment, and dates with weekdays.
+
+**Done when:** you can work several levels deep in one list window, reopen it as
+you left it, and it looks right beside the Mac OS 9 screenshot.
+
 ### Stage 2: managing files
 
 1. `FileOperationQueue` with tests for every rule in File operations,
@@ -205,6 +223,7 @@ views, shade a window, and see a file added elsewhere appear by itself.
    spring-loaded folders.
 4. Right-click menus for items, multiple items, empty space and volumes,
    including Open With, Quick Look, Get Info, Share, Services and labels.
+   **Keep them simple, and settle the details with Geoff first** (2026-12-29).
 5. Get Info window, Quick Look, progress and conflict windows.
 6. Trash window and Empty Trash with confirmation.
 7. Labels are the Mac's own tags: show them on icons and in lists, set them
@@ -215,7 +234,8 @@ views, shade a window, and see a file added elsewhere appear by itself.
 
 ### Stage 3: disks and network shares
 
-1. Volume list, mount/unmount updates, eject, free space.
+1. Eject and free space in the computer window, which already lists disks and
+   follows mounting (built with Stage 1b).
 2. Connect to Server, recent servers, Bonjour browsing.
 3. Slow and lost connections: loading state, disconnected state, Retry. Test
    with an artificially slow loader, then a real share while disconnecting it.
@@ -245,14 +265,32 @@ change those only against a new capture. Icons are drawn fresh in the same style
 
 - Text is drawn in whole points without smoothing, using Geneva 10's original
   letter widths. "Smooth text" in Settings gives ordinary macOS text.
-- Command-clicking a title shows the folders above it.
+- Command-clicking a title shows the folders above it, up to the Mac itself.
 - Windows open and close with six outlines, each 1.4 times as far along.
 - The Settings window is an ordinary macOS window (Geoff, 2026-12-29).
-- Not yet compared with the real thing: list view headers, pressed scroll
-  arrows, and collapsed windows.
+- Not yet compared with the real thing: inactive list headings, pressed scroll
+  arrows, collapsed windows, and a list sorted in reverse.
+- `docs/reference/` holds the screenshots and the tools for reading exact pixels
+  from them. [list-view.md](list-view.md) explains how to use them.
+
+## How we work
+
+Geoff clears the conversation between pieces of work to save tokens, then says
+"let's go" to carry on (agreed 2026-12-29). So nothing may live only in the
+conversation:
+
+- Each piece of work has a brief in `docs/`: what is approved, decisions made,
+  what is still unchecked, and how to check it.
+- The status at the top of this plan names the current brief.
+- Anything needed later is moved out of temporary folders into the project.
+- When a piece of work ends, update these, then say it is a good time to clear.
+- On "let's go", read the status and the brief, and start. Work marked approved
+  does not need approving again.
 
 ## Working rules
 
+- Capture only the window being checked, never a region of the screen. Other
+  windows can hold private information.
 - Write the test first for core logic. Test looks with rendered images plus a
   check in the running app.
 - Any change that can delete or replace files gets a test for its failure and

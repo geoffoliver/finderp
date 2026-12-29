@@ -2,18 +2,22 @@ import AppKit
 import FinderpCore
 import FinderpSkin
 
-final class ListViewController: NSViewController, FolderContent, NSTableViewDataSource, NSTableViewDelegate {
+final class ListViewController: NSViewController, FolderContent, NSOutlineViewDataSource, NSOutlineViewDelegate {
     var onOpen: (([FileItem]) -> Void)?
     var onSort: ((FolderSort) -> Void)?
     var onColumnsChange: (() -> Void)?
 
-    private static let columns: [(key: SortKey, width: CGFloat)] = [(.name, 220), (.modified, 140), (.created, 140), (.size, 70), (.kind, 130)]
+    private static let columns: [(key: SortKey, width: CGFloat)] = [(.name, 214), (.modified, 178), (.created, 178), (.size, 66), (.kind, 130)]
 
     private let look: SkinAppearance
     private let preferences: Preferences
-    private let table = NSTableView()
-    private var items: [FileItem] = []
+    private let table = ListOutlineView()
+    private var tree: FolderTree?
+    private var rows: [FolderTree.Row] = []
+    private var shownSort: FolderSort?
     private var isSettingUp = true
+    /// True while the table is being made to match the tree.
+    private var isMatching = false
 
     init(look: SkinAppearance, preferences: Preferences, sort: FolderSort, columnWidths: [String: Double]?) {
         self.look = look
@@ -28,6 +32,7 @@ final class ListViewController: NSViewController, FolderContent, NSTableViewData
             table.addTableColumn(c)
             c.isHidden = !isShown(column.key)
         }
+        table.outlineTableColumn = table.tableColumns.first
         table.sortDescriptors = [NSSortDescriptor(key: sort.key.rawValue, ascending: sort.ascending)]
         isSettingUp = false
     }
@@ -37,25 +42,41 @@ final class ListViewController: NSViewController, FolderContent, NSTableViewData
     private func isShown(_ key: SortKey) -> Bool { key == .name || preferences.columns.contains(key) }
 
     override func loadView() {
+        table.look = look
         table.style = .plain
         table.headerView = SkinnedHeaderView(look: look)
-        table.cornerView = SkinnedCornerView(look: look)
+        let sortButton = SortButtonView(look: look)
+        sortButton.sort = { [weak table] in table?.sort ?? FolderSort() }
+        sortButton.onPress = { [weak self] in
+            guard let self else { return }
+            onSort?(FolderSort(key: table.sort.key, ascending: !table.sort.ascending))
+        }
+        table.cornerView = sortButton
         table.dataSource = self
         table.delegate = self
         table.allowsMultipleSelection = true
         table.allowsColumnReordering = false
         table.columnAutoresizingStyle = .noColumnAutoresizing
+        table.autoresizesOutlineColumn = false
+        table.indentationPerLevel = 0
+        table.floatsGroupRows = false
         table.intercellSpacing = .zero
-        table.backgroundColor = look.skin.palette.content
+        table.backgroundColor = look.skin.palette.list
         table.gridStyleMask = []
         table.focusRingType = .none
         table.rowHeight = rowHeight
         table.target = self
         table.doubleAction = #selector(doubleClicked)
-        view = SkinnedScrollView(document: table, look: look)
+        table.onExpand = { [weak self] nodes, expand, deep in
+            if expand { self?.tree?.expand(nodes, deep: deep) } else { self?.tree?.collapse(nodes, deep: deep) }
+        }
+        let scroll = SkinnedScrollView(document: table, look: look)
+        scroll.backgroundColor = look.skin.palette.list
+        view = scroll
     }
 
-    private var rowHeight: CGFloat { max(18, SkinText.lineHeight(look.font(.views)) + 4) }
+    /// 18 points and a line below, as in Mac OS 9, or more for larger fonts.
+    private var rowHeight: CGFloat { max(19, SkinText.lineHeight(look.font(.views)) + 5) }
 
     var focusView: NSView { table }
     var columnWidths: [String: Double] {
@@ -64,33 +85,79 @@ final class ListViewController: NSViewController, FolderContent, NSTableViewData
 
     var idealSize: CGSize {
         let bar = look.skin.metrics.scrollerWidth
+        // The headings' top line is over the strip above, so it is left out.
         return CGSize(width: table.tableColumns.reduce(0) { $1.isHidden ? $0 : $0 + $1.width } + bar,
-                      height: CGFloat(items.count) * table.rowHeight + look.skin.metrics.headerHeight + bar)
+                      height: CGFloat(table.numberOfRows) * table.rowHeight + look.skin.metrics.headerHeight - 1 + bar)
     }
 
     var selectedURLs: Set<URL> {
-        get { Set(table.selectedRowIndexes.map { items[$0].url }) }
-        set { table.selectRowIndexes(IndexSet(items.indices.filter { newValue.contains(items[$0].url) }), byExtendingSelection: false) }
+        get { Set(table.selectedRowIndexes.compactMap { table.node(at: $0)?.item?.url }) }
+        set {
+            guard !newValue.isEmpty || !table.selectedRowIndexes.isEmpty else { return }
+            let chosen = (0..<table.numberOfRows).filter { table.node(at: $0)?.item.map { newValue.contains($0.url) } ?? false }
+            table.selectRowIndexes(IndexSet(chosen), byExtendingSelection: false)
+        }
     }
 
     func iconFrame(for url: URL) -> CGRect? {
-        guard let row = items.firstIndex(where: { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }) else { return nil }
-        let r = table.frameOfCell(atColumn: 0, row: row)
-        return table.onScreen(CGRect(x: r.minX + 4, y: floor(r.midY) - 8, width: 16, height: 16))
+        let path = url.standardizedFileURL.path
+        guard let row = (0..<table.numberOfRows).first(where: { table.node(at: $0)?.item?.url.standardizedFileURL.path == path }),
+              let node = table.node(at: row) else { return nil }
+        let cell = table.frameOfCell(atColumn: 0, row: row), icon = ListLayout(depth: node.depth, height: cell.height).icon
+        return table.onScreen(icon.offsetBy(dx: cell.minX, dy: cell.minY))
     }
 
-    func show(_ new: [FileItem]) {
+    /// Keeps the selection, and whichever item is at the top of the window.
+    func show(_ tree: FolderTree) {
         _ = view
-        guard new != items else { return }
-        let selection = selectedURLs
-        items = new
+        self.tree = tree
+        let new = tree.rows
+        guard new != rows else { return }
+        let selection = selectedURLs, anchor = shownSort == tree.sortOrder ? topItem() : nil
+        rows = new
+        shownSort = tree.sortOrder
+        isMatching = true
         table.reloadData()
+        for node in tree.visibleNodes where node.isExpandable && node.isExpanded != table.isItemExpanded(node) {
+            if node.isExpanded { table.expandItem(node) } else { table.collapseItem(node) }
+        }
+        isMatching = false
         selectedURLs = selection
+        if let anchor { scroll(anchor) }
+    }
+
+    private func topItem() -> (node: FolderTree.Node, offset: CGFloat)? {
+        guard let clip = table.enclosingScrollView?.contentView else { return nil }
+        let top = clip.bounds.minY + clip.contentInsets.top
+        // At the very top, anything new above should be seen.
+        guard top > 0 else { return nil }
+        let row = table.row(at: CGPoint(x: 1, y: top))
+        return table.node(at: row).map { ($0, top - table.rect(ofRow: row).minY) }
+    }
+
+    private func scroll(_ anchor: (node: FolderTree.Node, offset: CGFloat)) {
+        let row = table.row(forItem: anchor.node)
+        guard row >= 0, let scroll = table.enclosingScrollView else { return }
+        let clip = scroll.contentView
+        var bounds = clip.bounds
+        bounds.origin.y = table.rect(ofRow: row).minY + anchor.offset - clip.contentInsets.top
+        guard bounds.minY != clip.bounds.minY else { return }
+        clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+        scroll.reflectScrolledClipView(clip)
     }
 
     func setSort(_ sort: FolderSort) {
         let wanted = [NSSortDescriptor(key: sort.key.rawValue, ascending: sort.ascending)]
         if table.sortDescriptors != wanted { table.sortDescriptors = wanted }
+        redraw()
+    }
+
+    /// For changes to the sorted column, which is darker all the way down.
+    private func redraw() {
+        table.needsDisplay = true
+        table.headerView?.needsDisplay = true
+        table.cornerView?.needsDisplay = true
+        table.enumerateAvailableRowViews { row, _ in row.needsDisplay = true }
     }
 
     func appearanceChanged() {
@@ -99,38 +166,133 @@ final class ListViewController: NSViewController, FolderContent, NSTableViewData
         let selection = selectedURLs
         table.reloadData()
         selectedURLs = selection
-        table.headerView?.needsDisplay = true
+        redraw()
+    }
+
+    func openFoldersChanged() {
+        let name = table.column(withIdentifier: NSUserInterfaceItemIdentifier(SortKey.name.rawValue))
+        table.enumerateAvailableRowViews { _, row in
+            guard let node = table.node(at: row), node.item?.kind == .folder else { return }
+            (table.view(atColumn: name, row: row, makeIfNecessary: false) as? ListCellView)?.show(node, key: .name, look: look, relativeDates: false)
+        }
     }
 
     @objc private func doubleClicked() {
-        if table.clickedRow >= 0 { onOpen?(table.selectedRowIndexes.map { items[$0] }) }
+        guard table.node(at: table.clickedRow)?.item != nil else { return }
+        onOpen?(table.selectedRowIndexes.compactMap { table.node(at: $0)?.item })
     }
 
     // MARK: Table
 
-    func numberOfRows(in tableView: NSTableView) -> Int { items.count }
+    func outlineView(_ view: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int { children(of: item).count }
+    func outlineView(_ view: NSOutlineView, child index: Int, ofItem item: Any?) -> Any { children(of: item)[index] }
+    func outlineView(_ view: NSOutlineView, isItemExpandable item: Any) -> Bool { (item as? FolderTree.Node)?.isExpandable ?? false }
+    private func children(of item: Any?) -> [FolderTree.Node] { item == nil ? tree?.topNodes ?? [] : (item as? FolderTree.Node)?.children ?? [] }
 
-    func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
-        guard let column, let key = SortKey(rawValue: column.identifier.rawValue) else { return nil }
-        let cell = tableView.makeView(withIdentifier: column.identifier, owner: nil) as? ListCellView ?? ListCellView()
-        cell.identifier = column.identifier
-        cell.show(items[row], key: key, look: look, relativeDates: preferences.usesRelativeDates)
+    /// Notes run across every column, since few would fit in one.
+    func outlineView(_ view: NSOutlineView, isGroupItem item: Any) -> Bool { (item as? FolderTree.Node)?.item == nil }
+    func outlineView(_ view: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat { rowHeight }
+    func outlineView(_ view: NSOutlineView, shouldSelectItem item: Any) -> Bool { (item as? FolderTree.Node)?.item != nil }
+
+    func outlineView(_ view: NSOutlineView, viewFor column: NSTableColumn?, item: Any) -> NSView? {
+        guard let node = item as? FolderTree.Node else { return nil }
+        let id = column?.identifier ?? NSUserInterfaceItemIdentifier("note")
+        let cell = view.makeView(withIdentifier: id, owner: nil) as? ListCellView ?? ListCellView()
+        cell.identifier = id
+        cell.show(node, key: SortKey(rawValue: id.rawValue) ?? .name, look: look, relativeDates: preferences.usesRelativeDates)
         return cell
     }
 
-    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { SkinnedRowView(look: look) }
+    func outlineView(_ view: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? { SkinnedRowView(look: look) }
 
-    func tableView(_ tableView: NSTableView, typeSelectStringFor column: NSTableColumn?, row: Int) -> String? {
-        column?.identifier.rawValue == SortKey.name.rawValue ? items[row].name : nil
+    func outlineView(_ view: NSOutlineView, typeSelectStringFor column: NSTableColumn?, item: Any) -> String? {
+        column?.identifier.rawValue == SortKey.name.rawValue ? (item as? FolderTree.Node)?.item?.name : nil
     }
 
-    func tableView(_ tableView: NSTableView, sortDescriptorsDidChange old: [NSSortDescriptor]) {
-        guard !isSettingUp, let d = tableView.sortDescriptors.first, let key = d.key.flatMap(SortKey.init) else { return }
-        onSort?(FolderSort(key: key, ascending: d.ascending))
+    func outlineView(_ view: NSOutlineView, sortDescriptorsDidChange old: [NSSortDescriptor]) {
+        if !isSettingUp { onSort?(table.sort) }
     }
 
-    func tableViewColumnDidResize(_ notification: Notification) {
-        if !isSettingUp { onColumnsChange?() }
+    // VoiceOver expands rows through the table itself.
+    func outlineViewItemDidExpand(_ notification: Notification) { tableChanged(notification, expanded: true) }
+    func outlineViewItemDidCollapse(_ notification: Notification) { tableChanged(notification, expanded: false) }
+    private func tableChanged(_ notification: Notification, expanded: Bool) {
+        guard !isMatching, let node = notification.userInfo?["NSObject"] as? FolderTree.Node, node.isExpanded != expanded else { return }
+        if expanded { tree?.expand([node]) } else { tree?.collapse([node]) }
+    }
+
+    func outlineViewColumnDidResize(_ notification: Notification) {
+        guard !isSettingUp else { return }
+        redraw()
+        onColumnsChange?()
+    }
+}
+
+/// Where things go in the Name column, measured from Mac OS 9. The triangles
+/// stay in line at the left, however deep the item is.
+struct ListLayout {
+    static let step: CGFloat = 24
+    static let clickable: Range<CGFloat> = 0..<21
+    let start: CGFloat
+    let height: CGFloat
+
+    init(depth: Int, height: CGFloat) {
+        start = CGFloat(depth) * Self.step
+        self.height = height
+    }
+
+    private func middle(_ size: CGFloat) -> CGFloat { floor((height - 1 - size) / 2) }
+    var triangle: CGRect { CGRect(x: 4, y: middle(12), width: 13, height: 12) }
+    var icon: CGRect { CGRect(x: start + 22, y: middle(16), width: 16, height: 16) }
+    var text: CGFloat { start + 42 }
+}
+
+/// Leaves drawing to the skin, and expanding to `FolderTree`.
+final class ListOutlineView: NSOutlineView {
+    var look: SkinAppearance?
+    var onExpand: ((_ nodes: [FolderTree.Node], _ expand: Bool, _ deep: Bool) -> Void)?
+
+    func node(at row: Int) -> FolderTree.Node? { row >= 0 && row < numberOfRows ? item(atRow: row) as? FolderTree.Node : nil }
+
+    var sort: FolderSort {
+        guard let d = sortDescriptors.first, let key = d.key.flatMap(SortKey.init) else { return FolderSort() }
+        return FolderSort(key: key, ascending: d.ascending)
+    }
+
+    var sortedColumn: Range<CGFloat>? {
+        let index = column(withIdentifier: NSUserInterfaceItemIdentifier(sort.key.rawValue))
+        guard index >= 0, !tableColumns[index].isHidden else { return nil }
+        let r = rect(ofColumn: index)
+        return r.minX..<r.maxX
+    }
+
+    override func drawBackground(inClipRect clip: NSRect) {
+        look?.skin.drawListBackground(in: clip, sorted: sortedColumn, rowLine: nil)
+    }
+
+    // The cell draws the triangle and the indent itself.
+    override func frameOfOutlineCell(atRow row: Int) -> NSRect { .zero }
+    override func frameOfCell(atColumn column: Int, row: Int) -> NSRect {
+        guard column == 0, node(at: row)?.item != nil else { return super.frameOfCell(atColumn: column, row: row) }
+        return rect(ofColumn: column).intersection(rect(ofRow: row))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let node = node(at: row(at: point)), node.isExpandable, column(at: point) == 0,
+           ListLayout.clickable.contains(point.x) {
+            window?.makeFirstResponder(self)
+            onExpand?([node], !node.isExpanded, event.modifierFlags.contains(.option))
+        } else {
+            super.mouseDown(with: event)
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard modifiers.isSubset(of: .option), let key = event.specialKey, key == .leftArrow || key == .rightArrow else { return super.keyDown(with: event) }
+        let folders = selectedRowIndexes.compactMap { node(at: $0) }.filter(\.isExpandable)
+        if !folders.isEmpty { onExpand?(folders, key == .rightArrow, modifiers == .option) }
     }
 }
 
@@ -145,54 +307,70 @@ final class SkinnedRowView: NSTableRowView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     override var isSelected: Bool { didSet { subviews.forEach { $0.needsDisplay = true } } }
-    override func drawSelection(in dirtyRect: NSRect) {
-        look.skin.palette.rowSelection.setFill()
-        bounds.fill()
+    override func drawBackground(in dirtyRect: NSRect) {
+        look.skin.drawListBackground(in: bounds, sorted: (superview as? ListOutlineView)?.sortedColumn, rowLine: bounds.maxY - 1)
     }
+    // The cell marks its icon and name instead.
+    override func drawSelection(in dirtyRect: NSRect) {}
 }
 
 final class ListCellView: NSView {
-    private static func dates(relative: Bool) -> DateFormatter {
+    private static func formatter(_ set: (DateFormatter) -> Void) -> DateFormatter {
         let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .short
-        f.doesRelativeDateFormatting = relative
+        f.dateStyle = .none
+        f.timeStyle = .none
+        set(f)
         return f
     }
-    private static let relativeDates = dates(relative: true), fullDates = dates(relative: false)
-
-    private static func string(_ date: Date?, relative: Bool) -> String {
-        // Geneva has no narrow space, which macOS puts before AM and PM.
-        date.map { (relative ? relativeDates : fullDates).string(from: $0).replacingOccurrences(of: "\u{202F}", with: " ") } ?? "—"
+    private static let day = formatter { $0.setLocalizedDateFormatFromTemplate("EEEMMMdyyyy") }
+    private static let time = formatter { $0.timeStyle = .short }
+    private static let relativeDay = formatter {
+        $0.dateStyle = .medium
+        $0.doesRelativeDateFormatting = true
     }
 
-    private var item: FileItem?
+    static func string(_ date: Date?, relative: Bool) -> String {
+        guard let date else { return "—" }
+        let isNear = Calendar.current.isDateInToday(date) || Calendar.current.isDateInYesterday(date) || Calendar.current.isDateInTomorrow(date)
+        // Geneva has no narrow space, which macOS puts before AM and PM.
+        return "\((relative && isNear ? relativeDay : day).string(from: date)), \(time.string(from: date))".replacingOccurrences(of: "\u{202F}", with: " ")
+    }
+
+    private var node: FolderTree.Node?
     private var key = SortKey.name
     private var look: SkinAppearance?
     private var icon: NSImage?
     private var text = ""
 
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
 
-    func show(_ item: FileItem, key: SortKey, look: SkinAppearance, relativeDates: Bool) {
-        self.item = item
+    func show(_ node: FolderTree.Node, key: SortKey, look: SkinAppearance, relativeDates: Bool) {
+        self.node = node
         self.key = key
         self.look = look
         icon = nil
-        switch key {
-        case .name:
+        switch (node.item, key) {
+        case (nil, _):
+            text = switch node.note { case .failed(let message): message; default: "Loading…" }
+        case (let item?, .name):
             text = item.name
             icon = IconStore.shared.icon(for: item, skin: look.skin) { [weak self] image in
-                guard self?.item?.url == item.url else { return }
+                guard self?.node?.item?.url == item.url else { return }
                 self?.icon = image
                 self?.needsDisplay = true
             }
-        case .size: text = item.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "—"
-        case .kind: text = item.kindDescription
-        case .modified: text = Self.string(item.modified, relative: relativeDates)
-        case .created: text = Self.string(item.created, relative: relativeDates)
+        case (let item?, .size): text = item.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "—"
+        case (let item?, .kind): text = item.kindDescription
+        case (let item?, .modified): text = Self.string(item.modified, relative: relativeDates)
+        case (let item?, .created): text = Self.string(item.created, relative: relativeDates)
         }
-        toolTip = key == .name ? item.name : nil
+        toolTip = key == .name ? text : nil
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
         setAccessibilityValue(text)
@@ -200,17 +378,25 @@ final class ListCellView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let look, let item else { return }
+        guard let look, let node else { return }
         let selected = (superview as? NSTableRowView)?.isSelected == true
-        var rect = bounds.insetBy(dx: 6, dy: 0)
-        if key == .name {
-            icon?.drawIcon(in: CGRect(x: 4, y: floor((bounds.height - 16) / 2), width: 16, height: 16), selected: selected)
-            rect = CGRect(x: 24, y: 0, width: max(0, bounds.width - 28), height: bounds.height)
+        let p = look.skin.palette, font = look.font(.views), layout = ListLayout(depth: node.depth, height: bounds.height)
+        let start = key == .name ? layout.text : 6
+        if key == .name, node.isExpandable { look.skin.drawTriangle(in: layout.triangle, expanded: node.isExpanded) }
+        icon?.drawIcon(in: layout.icon, selected: selected)
+        // As in Mac OS 9, a selected name is cut out of its box, showing the row.
+        let isCut = selected && key == .name
+        let row = (superview?.superview as? ListOutlineView)?.sort.key == .name ? p.listSorted : p.list
+        let color = node.item == nil ? p.inactiveText : isCut ? row : p.text
+        let string = SkinText.attributed(text, font: font, color: color, alignment: key == .size ? .right : .left,
+                                         slanted: key == .name && node.item?.isAlias == true)
+        let area = CGRect(x: start, y: 0, width: max(0, bounds.width - start - 5), height: bounds.height - 1)
+        if isCut {
+            let height = SkinText.lineHeight(font), width = min(area.width, SkinText.width(string, font: font))
+            p.selection.setFill()
+            CGRect(x: area.minX - 1, y: floor((area.height - height) / 2), width: width + 2, height: height).fill()
         }
-        let p = look.skin.palette, font = look.font(.views)
-        let string = SkinText.attributed(text, font: font, color: selected ? p.rowSelectedText : p.text,
-                                         alignment: key == .size ? .right : .left, slanted: key == .name && item.isAlias)
-        SkinText.drawLine(string, in: rect, font: font)
+        SkinText.drawLine(string, in: area, font: font)
     }
 }
 
@@ -225,16 +411,18 @@ final class SkinnedHeaderView: NSTableHeaderView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let table = tableView else { return }
-        let sort = table.sortDescriptors.first, font = look.font(.views)
+        guard let table = tableView as? ListOutlineView else { return }
+        let font = look.font(.views)
         var end: CGFloat = 0
         for (i, column) in table.tableColumns.enumerated() where !column.isHidden {
-            let rect = headerRect(ofColumn: i)
-            look.skin.drawHeaderCell(column.title, in: rect, sorted: sort?.key == column.identifier.rawValue, ascending: sort?.ascending ?? true, font: font)
+            let rect = headerRect(ofColumn: i), key = SortKey(rawValue: column.identifier.rawValue)
+            look.skin.drawHeading(column.title, in: rect, sorted: key == table.sort.key, alignment: key == .size ? .right : .left,
+                                  indent: key == .name ? 43 : 7, font: font)
             end = max(end, rect.maxX)
         }
         if end < bounds.maxX {
-            look.skin.drawHeaderCell("", in: CGRect(x: end, y: 0, width: bounds.maxX - end + 1, height: bounds.height), sorted: false, ascending: true, font: font)
+            // Its right edge is out of sight, below the sort button's.
+            look.skin.drawHeading("", in: CGRect(x: end, y: 0, width: bounds.maxX - end + 2, height: bounds.height), sorted: false, alignment: .left, indent: 0, font: font)
         }
     }
 }
@@ -245,18 +433,38 @@ final class SkinnedHeaderCell: NSTableHeaderCell {
     @available(*, unavailable) required init(coder: NSCoder) { fatalError() }
 }
 
-final class SkinnedCornerView: NSView {
+/// Reverses the order. It sits above the vertical scroll bar.
+final class SortButtonView: NSView {
+    var sort: () -> FolderSort = { FolderSort() }
+    var onPress: (() -> Void)?
     private let look: SkinAppearance
+    private var isPressed = false { didSet { if isPressed != oldValue { needsDisplay = true } } }
 
     init(look: SkinAppearance) {
         self.look = look
         super.init(frame: CGRect(x: 0, y: 0, width: look.skin.metrics.scrollerWidth, height: look.skin.metrics.headerHeight))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("Reverse Order")
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
 
-    override func draw(_ dirtyRect: NSRect) {
-        look.skin.drawHeaderCell("", in: CGRect(x: 0, y: 0, width: bounds.width + 1, height: bounds.height), sorted: false, ascending: true, font: look.font(.views))
+    override func draw(_ dirtyRect: NSRect) { look.skin.drawSortButton(in: bounds, ascending: sort().ascending, pressed: isPressed) }
+
+    override func mouseDown(with event: NSEvent) {
+        isPressed = true
+        while let next = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            let isInside = bounds.contains(convert(next.locationInWindow, from: nil))
+            if next.type == .leftMouseUp {
+                isPressed = false
+                if isInside { onPress?() }
+                return
+            }
+            isPressed = isInside
+        }
     }
+
+    override func accessibilityPerformPress() -> Bool { onPress?(); return true }
 }

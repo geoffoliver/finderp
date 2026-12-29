@@ -16,6 +16,8 @@ public struct FileItem: Sendable, Hashable, Identifiable {
     public let modified: Date?
     public let isAlias: Bool
     public let isHidden: Bool
+    /// True for a disk or share that appears here as a folder.
+    public let isVolume: Bool
     public let tags: [String]
 
     public var id: URL { url }
@@ -23,7 +25,8 @@ public struct FileItem: Sendable, Hashable, Identifiable {
 
     public init(
         url: URL, name: String, kind: ItemKind, kindDescription: String, size: Int64? = nil,
-        created: Date? = nil, modified: Date? = nil, isAlias: Bool = false, isHidden: Bool = false, tags: [String] = []
+        created: Date? = nil, modified: Date? = nil, isAlias: Bool = false, isHidden: Bool = false,
+        isVolume: Bool = false, tags: [String] = []
     ) {
         self.url = url
         self.name = name
@@ -34,12 +37,13 @@ public struct FileItem: Sendable, Hashable, Identifiable {
         self.modified = modified
         self.isAlias = isAlias
         self.isHidden = isHidden
+        self.isVolume = isVolume
         self.tags = tags
     }
 
     static let resourceKeys: [URLResourceKey] = [
         .localizedNameKey, .isDirectoryKey, .isPackageKey, .isApplicationKey, .localizedTypeDescriptionKey,
-        .fileSizeKey, .creationDateKey, .contentModificationDateKey, .isAliasFileKey, .isHiddenKey, .tagNamesKey,
+        .fileSizeKey, .creationDateKey, .contentModificationDateKey, .isAliasFileKey, .isHiddenKey, .isVolumeKey, .tagNamesKey,
     ]
 
     /// Reads an item's details from disk. Aliases are described, not followed.
@@ -56,6 +60,6 @@ public struct FileItem: Sendable, Hashable, Identifiable {
             kindDescription: v.localizedTypeDescription ?? "Document",
             size: isDirectory ? nil : v.fileSize.map(Int64.init),
             created: v.creationDate, modified: v.contentModificationDate,
-            isAlias: v.isAliasFile ?? false, isHidden: v.isHidden ?? false, tags: v.tagNames ?? [])
+            isAlias: v.isAliasFile ?? false, isHidden: v.isHidden ?? false, isVolume: v.isVolume ?? false, tags: v.tagNames ?? [])
     }
 }

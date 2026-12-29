@@ -20,6 +20,15 @@ import Testing
         let tiny = WindowGeometry.resized(start, dx: -900, dy: 900, minimum: CGSize(width: 150, height: 100))
         #expect(tiny == CGRect(x: 100, y: 200, width: 150, height: 100))
     }
+    @Test func onlyTheDraggedEdgesMove() {
+        let start = CGRect(x: 100, y: 100, width: 300, height: 200), minimum = CGSize(width: 150, height: 100)
+        func drag(_ edges: WindowGeometry.Edges, _ dx: CGFloat = 30) -> CGRect { WindowGeometry.resized(start, dx: dx, dy: -20, edges: edges, minimum: minimum) }
+        #expect(drag(.left) == CGRect(x: 130, y: 100, width: 270, height: 200))
+        #expect(drag(.left, 900) == CGRect(x: 250, y: 100, width: 150, height: 200))
+        #expect(drag(.right) == CGRect(x: 100, y: 100, width: 330, height: 200))
+        #expect(drag(.bottom) == CGRect(x: 100, y: 80, width: 300, height: 220))
+        #expect(drag([.left, .bottom]) == CGRect(x: 130, y: 80, width: 270, height: 220))
+    }
     @Test func framesFromAMissingDisplayComeBackOnScreen() {
         let lost = CGRect(x: 3000, y: 2000, width: 300, height: 200)
         let fixed = WindowGeometry.reachable(lost, titleHeight: 24, screens: [screen])
@@ -50,9 +59,18 @@ import Testing
     }
     @Test func pathsLeadUpToTheirDisk() {
         func names(_ path: String) -> [String] { FolderPath.hierarchy(of: URL(fileURLWithPath: path)).map(\.path) }
-        #expect(names("/Users/me/Work") == ["/Users/me/Work", "/Users/me", "/Users", "/"])
-        #expect(names("/Volumes/Share/Files") == ["/Volumes/Share/Files", "/Volumes/Share"])
-        #expect(names("/") == ["/"])
-        #expect(names("/Volumes") == ["/Volumes", "/"])
+        #expect(names("/Users/me/Work") == ["/Users/me/Work", "/Users/me", "/Users", "/", "/Volumes"])
+        #expect(names("/Volumes/Share/Files") == ["/Volumes/Share/Files", "/Volumes/Share", "/Volumes"])
+        #expect(names("/") == ["/", "/Volumes"])
+        #expect(names("/Volumes") == ["/Volumes"])
+    }
+    @Test func theComputerIsAboveEveryDisk() {
+        func above(_ path: String) -> String? { FolderPath.enclosing(URL(fileURLWithPath: path))?.path }
+        #expect(above("/Users/x") == "/Users")
+        #expect(above("/") == "/Volumes" && above("/Volumes/Share") == "/Volumes")
+        #expect(above("/Volumes/Share/a") == "/Volumes/Share")
+        #expect(above("/Volumes") == nil)
+        #expect(FolderPath.hierarchy(of: URL(fileURLWithPath: "/Volumes/Share/a")).map(\.path) == ["/Volumes/Share/a", "/Volumes/Share", "/Volumes"])
+        #expect(FolderPath.hierarchy(of: FolderPath.computer).map(\.path) == ["/Volumes"])
     }
 }

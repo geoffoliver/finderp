@@ -1,7 +1,8 @@
 import CoreServices
 import Foundation
 
-/// Calls `onChange` when something directly inside a folder changes.
+/// Calls `onChange` with the folders that changed: "" for the watched folder
+/// itself, or a path from it, or nil if any of them may have.
 ///
 /// Local folders use FSEvents. Servers may not report changes made by other
 /// computers, so those are checked on a slow timer instead.
@@ -10,13 +11,13 @@ final class FolderWatcher: @unchecked Sendable {
     private let queue = DispatchQueue(label: "finderp.folder-watcher", qos: .utility)
     private let folder: URL
     private let pollInterval: TimeInterval
-    private let onChange: @Sendable () -> Void
+    private let onChange: @Sendable (Set<String>?) -> Void
     private var stream: FSEventStreamRef?
     private var timer: (any DispatchSourceTimer)?
     private var stopped = false
     private var watchedPath = ""
 
-    init(folder: URL, pollInterval: TimeInterval = 30, onChange: @escaping @Sendable () -> Void) {
+    init(folder: URL, pollInterval: TimeInterval = 30, onChange: @escaping @Sendable (Set<String>?) -> Void) {
         self.folder = folder
         self.pollInterval = pollInterval
         self.onChange = onChange
@@ -52,7 +53,7 @@ final class FolderWatcher: @unchecked Sendable {
     private func startTimer() {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + pollInterval, repeating: pollInterval, leeway: .seconds(2))
-        timer.setEventHandler { [onChange] in onChange() }
+        timer.setEventHandler { [onChange] in onChange(nil) }
         timer.resume()
         self.timer = timer
     }
@@ -85,11 +86,22 @@ final class FolderWatcher: @unchecked Sendable {
 
     private func handle(_ events: [(path: String, flags: FSEventStreamEventFlags)]) {
         let always = FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged)
-        // Changes deeper inside, such as those in ~/Library, are not ours.
-        let relevant = events.contains { event in
-            event.flags & always != 0 || Self.trimmed(event.path) == Self.trimmed(watchedPath)
-        }
-        if relevant && !stopped { onChange() }
+        guard !stopped else { return }
+        if events.contains(where: { $0.flags & always != 0 }) { return onChange(nil) }
+        let changed = Set(events.compactMap { Self.path($0.path, from: watchedPath) })
+        if !changed.isEmpty { onChange(changed) }
+    }
+
+    /// The part of `path` after `folder`, or nil if it is somewhere else.
+    static func path(_ path: String, from folder: String) -> String? {
+        let data = "/System/Volumes/Data"
+        var path = trimmed(path)
+        // The startup disk is two volumes that appear as one.
+        if !folder.hasPrefix(data), path.hasPrefix(data + "/") { path = String(path.dropFirst(data.count)) }
+        let folder = trimmed(folder)
+        if path == folder { return "" }
+        let start = folder == "/" ? "/" : folder + "/"
+        return path.hasPrefix(start) ? String(path.dropFirst(start.count)) : nil
     }
 
     private static func trimmed(_ path: String) -> String {

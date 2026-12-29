@@ -36,4 +36,22 @@ import Testing
         #expect(await WindowStateStore(file: file).state(for: key) == state(3))
         #expect(try String(contentsOf: t.url.appendingPathComponent("state.json.damaged"), encoding: .utf8) == "not json")
     }
+    @Test func expandedFoldersAreSaved() async throws {
+        let t = try TemporaryFolder()
+        let file = t.url.appendingPathComponent("state.json"), key = FolderKey(volume: "v", path: "/p")
+        var expanded = state(1)
+        expanded.expandedFolders = ["a", "a/b"]
+        let store = WindowStateStore(file: file)
+        await store.set(expanded, for: key)
+        await store.flush()
+        #expect(await WindowStateStore(file: file).state(for: key)?.expandedFolders == ["a", "a/b"])
+    }
+    @Test func stateSavedBeforeFoldersCouldExpandStillLoads() async throws {
+        let t = try TemporaryFolder()
+        let file = t.url.appendingPathComponent("state.json")
+        let old = #"{"v|/p":{"frame":[[1,1],[300,200]],"isShaded":false,"sort":{"ascending":true,"key":"name"},"viewMode":"list"}}"#
+        try Data(old.utf8).write(to: file)
+        let loaded = try #require(await WindowStateStore(file: file).state(for: FolderKey(volume: "v", path: "/p")))
+        #expect(loaded.viewMode == .list && loaded.expandedFolders == nil)
+    }
 }

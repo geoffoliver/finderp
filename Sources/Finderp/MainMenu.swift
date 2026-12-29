@@ -52,7 +52,7 @@ enum MainMenu {
         let downArrow = item("Open Selection", #selector(Folder.openSelection(_:)), arrow(NSDownArrowFunctionKey))
         _ = menu("Go", [
             item("Enclosing Folder", #selector(Folder.openEnclosingFolder(_:)), arrow(NSUpArrowFunctionKey)), downArrow, .separator(),
-            place("Computer", URL(fileURLWithPath: "/"), "c"), place("Home", home, "h"),
+            place("Computer", FolderPath.computer, "c"), place("Home", home, "h"),
             place("Applications", URL(fileURLWithPath: "/Applications"), "a"),
             place("Desktop", home.appending(path: "Desktop"), "d"), place("Documents", home.appending(path: "Documents"), "o"),
             item("Downloads", #selector(AppDelegate.goToPlace(_:)), "l", [.command, .option], home.appending(path: "Downloads")),

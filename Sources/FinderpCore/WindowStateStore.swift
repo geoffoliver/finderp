@@ -45,13 +45,17 @@ public struct FolderViewState: Codable, Sendable, Equatable {
     public var sort: FolderSort
     public var isShaded: Bool
     public var columnWidths: [String: Double]?
+    /// Paths from this folder. Missing in files saved by earlier versions.
+    public var expandedFolders: [String]?
 
-    public init(frame: CGRect, viewMode: ViewMode = .icons, sort: FolderSort = FolderSort(), isShaded: Bool = false, columnWidths: [String: Double]? = nil) {
+    public init(frame: CGRect, viewMode: ViewMode = .icons, sort: FolderSort = FolderSort(), isShaded: Bool = false, columnWidths: [String: Double]? = nil,
+                expandedFolders: [String]? = nil) {
         self.frame = frame
         self.viewMode = viewMode
         self.sort = sort
         self.isShaded = isShaded
         self.columnWidths = columnWidths
+        self.expandedFolders = expandedFolders
     }
 }
 

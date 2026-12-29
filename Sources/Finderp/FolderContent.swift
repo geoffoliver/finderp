@@ -11,8 +11,10 @@ protocol FolderContent: NSViewController {
     var onOpen: (([FileItem]) -> Void)? { get set }
     /// Where an item's icon is on screen, or nil if it cannot be seen.
     func iconFrame(for url: URL) -> CGRect?
-    func show(_ items: [FileItem])
+    func show(_ tree: FolderTree)
     func appearanceChanged()
+    /// Redraws folder icons after a window opens or closes.
+    func openFoldersChanged()
 }
 
 extension NSView {

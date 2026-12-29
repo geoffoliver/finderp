@@ -34,7 +34,7 @@ final class SkinnedScrollView: NSScrollView {
     }
 }
 
-final class SkinnedScroller: NSScroller, ActivityDependent {
+class SkinnedScroller: NSScroller, ActivityDependent {
     private let look: SkinAppearance
     private let isVertical: Bool
     private var pressed: ScrollerState.Arrow?
@@ -71,6 +71,12 @@ final class SkinnedScroller: NSScroller, ActivityDependent {
 
     // MARK: Drawing
 
+    /// AppKit redraws only where its own knob would be. Ours is another shape,
+    /// so a partial redraw would leave pieces of it behind.
+    override func setNeedsDisplay(_ invalid: NSRect) { super.setNeedsDisplay(bounds) }
+    override var doubleValue: Double { didSet { needsDisplay = true } }
+    override var knobProportion: CGFloat { didSet { needsDisplay = true } }
+
     override func draw(_ dirtyRect: NSRect) {
         look.skin.drawScroller(ScrollerState(knob: knob, pressed: pressed), in: bounds, vertical: isVertical, active: isInActiveWindow)
     }
@@ -78,7 +84,8 @@ final class SkinnedScroller: NSScroller, ActivityDependent {
     // MARK: Mouse
 
     override func mouseDown(with event: NSEvent) {
-        guard canScroll, let view = enclosingScrollView else { return }
+        // A scroll bar is not inside what it scrolls, so enclosingScrollView is nil.
+        guard canScroll, let view = superview as? NSScrollView else { return }
         let at = position(event)
         if at >= length - 2 * arrow, at < length - arrow {
             repeatWhilePressed(.back) { self.scroll(view, by: -self.line(view)) }

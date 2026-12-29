@@ -16,6 +16,12 @@ public final class FolderModel {
     /// True while the disk is being read, including quiet refreshes.
     public var isBusy: Bool { task != nil }
     public var onChange: (() -> Void)?
+    /// Paths of changed folders inside this one, or nil if any may have changed.
+    var onChangeBelow: ((Set<String>?) -> Void)?
+    /// Called when there is nothing left to read.
+    var onIdle: (() -> Void)?
+    private(set) var isStarted = false
+    var isRemote: Bool { !isLocal }
     public var sortOrder: FolderSort {
         didSet { if sortOrder != oldValue { items = sortOrder.sorted(items); onChange?() } }
     }
@@ -32,24 +38,34 @@ public final class FolderModel {
         self.loader = loader
     }
 
-    /// Loads the folder and keeps it up to date until `stop`.
-    public func start() {
-        guard watcher == nil else { return }
-        let watcher = FolderWatcher(folder: url) { [weak self] in Task { @MainActor in self?.reload() } }
+    /// Loads the folder and keeps it up to date until `stop`. Leave out
+    /// `watching` if a folder above is already watching this one.
+    public func start(watching: Bool = true) {
+        guard !isStarted else { return }
+        isStarted = true
+        defer { reload() }
+        guard watching else { return }
+        let watcher = FolderWatcher(folder: url) { [weak self] changed in Task { @MainActor in self?.diskChanged(changed) } }
         self.watcher = watcher
         watcher.start { [weak self] isLocal in
             Task { @MainActor in
                 self?.isLocal = isLocal
                 // Catches anything that changed before watching began.
-                if isLocal { self?.reload() }
+                if isLocal { self?.diskChanged(nil) }
             }
         }
-        reload()
+    }
+
+    private func diskChanged(_ changed: Set<String>?) {
+        guard isStarted else { return }
+        if changed?.contains("") ?? true { reload() }
+        onChangeBelow?(changed)
     }
 
     public func stop() {
         watcher?.stop()
         watcher = nil
+        isStarted = false
         task?.cancel()
         task = nil
         needsAnotherLoad = false
@@ -100,10 +116,12 @@ public final class FolderModel {
         task = nil
         if changed { onChange?() }
         if newPhase == .loaded { checkSpace() }
-        if needsAnotherLoad { needsAnotherLoad = false; reload() }
+        if needsAnotherLoad { needsAnotherLoad = false; reload() } else { onIdle?() }
     }
 
     private func checkSpace() {
+        // Each disk has its own.
+        guard !FolderPath.isComputer(url) else { return }
         Task { [weak self, url] in
             guard let bytes = await DirectoryLoader.availableBytes(at: url), let self, bytes != availableBytes else { return }
             availableBytes = bytes
@@ -113,13 +131,13 @@ public final class FolderModel {
 
     private static func failure(_ error: any Error, folder: URL) -> Phase {
         let e = error as NSError
+        let name = folder.lastPathComponent.replacingOccurrences(of: ":", with: "/")
         let posix = (e.userInfo[NSUnderlyingErrorKey] as? NSError)?.code
         if e.domain == NSCocoaErrorDomain && [NSFileReadNoSuchFileError, NSFileNoSuchFileError].contains(e.code) || posix == Int(ENOENT) {
-            let name = folder.lastPathComponent.replacingOccurrences(of: ":", with: "/")
             return .failed(message: "The folder “\(name)” can’t be found. It may have been moved, renamed or deleted.", isPermission: false)
         }
         let denied = e.domain == NSCocoaErrorDomain && e.code == NSFileReadNoPermissionError
             || posix == Int(EPERM) || posix == Int(EACCES)
-        return .failed(message: e.localizedDescription, isPermission: denied)
+        return .failed(message: denied ? "You don’t have permission to open the folder “\(name)”." : e.localizedDescription, isPermission: denied)
     }
 }

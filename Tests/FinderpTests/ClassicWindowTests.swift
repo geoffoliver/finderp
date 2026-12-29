@@ -3,10 +3,10 @@ import Testing
 @testable import Finderp
 import FinderpSkin
 
-@MainActor @Suite struct ClassicWindowTests {
-    func window(_ frame: CGRect = CGRect(x: 100, y: 100, width: 400, height: 300)) -> ClassicWindow {
+extension WindowTests { @MainActor @Suite struct ClassicWindowTests {
+    func window(_ frame: CGRect = CGRect(x: 100, y: 100, width: 400, height: 300)) -> ScriptedWindow {
         _ = NSApplication.shared
-        let w = ClassicWindow(frame: frame, content: NSView(), appearance: SkinAppearance(defaults: UserDefaults(suiteName: "FinderpTests-\(UUID())")!))
+        let w = ScriptedWindow(frame: frame, content: NSView(), appearance: SkinAppearance(defaults: UserDefaults(suiteName: "FinderpTests-\(UUID())")!))
         w.isReleasedWhenClosed = false
         return w
     }
@@ -32,11 +32,11 @@ import FinderpSkin
     }
     @Test func shadedWindowCannotBeResized() {
         let w = window()
-        #expect(w.styleMask.contains(.resizable))
+        #expect(w.isResizable)
         w.setShaded(true)
-        #expect(!w.styleMask.contains(.resizable))
+        #expect(!w.isResizable)
         w.setShaded(false)
-        #expect(w.styleMask.contains(.resizable))
+        #expect(w.isResizable)
     }
     @Test func behavesLikeAnOrdinaryWindow() {
         let w = window()
@@ -92,4 +92,37 @@ import FinderpSkin
         #expect(content.minY == PlatinumSkin().metrics.titleBarHeight)
         #expect(content.maxX < w.frame.width && content.minX > 0)
     }
-}
+    /// macOS keeps the corners of a resizable window for itself, which used to
+    /// cover the top half of each box.
+    @Test(arguments: TitleBarBox.allCases) func boxesCanBeClickedAllTheWayToTheirEdges(kind: TitleBarBox) throws {
+        for corner in 0..<4 {
+            let w = window()
+            w.idealContentSize = { CGSize(width: 250, height: 180) }
+            w.orderFront(nil)
+            w.contentView?.layoutSubtreeIfNeeded()
+            let before = w.frame
+            let box = try #require(w.contentView?.subviews.compactMap { $0 as? TitleBarBoxView }.first { $0.kind == kind })
+            box.isHidden = false
+            let point = box.convert(CGPoint(x: corner % 2 == 0 ? 1 : 12, y: corner < 2 ? 1 : 12), to: nil)
+            try w.press(point)
+            switch kind {
+            case .close: #expect(!w.isVisible, "corner \(corner)")
+            case .zoom: #expect(w.frame.size != before.size, "corner \(corner)")
+            case .collapse: #expect(w.isShaded, "corner \(corner)")
+            }
+            w.close()
+        }
+    }
+    @Test func sidesAndBottomResizeButTheTopDoesNot() {
+        let w = window()
+        let view = w.contentView as? ClassicFrameView
+        #expect(view?.edges(at: CGPoint(x: 1, y: 150)) == .left)
+        #expect(view?.edges(at: CGPoint(x: 396, y: 150)) == .right)
+        #expect(view?.edges(at: CGPoint(x: 200, y: 296)) == .bottom)
+        #expect(view?.edges(at: CGPoint(x: 1, y: 290)) == [.left, .bottom])
+        #expect(view?.edges(at: CGPoint(x: 200, y: 150)) == [])
+        for x in [1, 8, 200, 380, 396] { #expect(view?.edges(at: CGPoint(x: x, y: 1)) == []) }
+        w.setShaded(true)
+        #expect(view?.edges(at: CGPoint(x: 1, y: 22)) == [])
+    }
+} }

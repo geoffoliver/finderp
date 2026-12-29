@@ -18,13 +18,13 @@ public struct SkinPalette: Sendable {
     public var content: NSColor
     public var text: NSColor
     public var inactiveText: NSColor
-    /// Behind the names of selected icons.
+    /// Behind the names of selected items.
     public var selection: NSColor
     public var selectedText: NSColor
-    /// Behind selected list rows.
-    public var rowSelection: NSColor
-    public var rowSelectedText: NSColor
     public var line: NSColor
+    public var list: NSColor
+    public var listSorted: NSColor
+    public var listLine: NSColor
 }
 
 public enum TitleBarBox: CaseIterable, Sendable { case close, zoom, collapse }
@@ -49,9 +49,19 @@ public protocol Skin: AnyObject {
     func drawGrowBox(in rect: CGRect, active: Bool)
     func drawInfoBar(in rect: CGRect, active: Bool, showsGrid: Bool)
     func drawScroller(_ scroller: ScrollerState, in rect: CGRect, vertical: Bool, active: Bool)
-    func drawHeaderCell(_ title: String, in rect: CGRect, sorted: Bool, ascending: Bool, font: ResolvedFont)
+    /// A list column's heading. `indent` is the space before a left-aligned title.
+    func drawHeading(_ title: String, in rect: CGRect, sorted: Bool, alignment: NSTextAlignment, indent: CGFloat, font: ResolvedFont)
+    /// The button above a list's scroll bar that reverses the order.
+    func drawSortButton(in rect: CGRect, ascending: Bool, pressed: Bool)
+    /// The mark beside a folder that can be expanded, in a space 13 wide and 12 high.
+    func drawTriangle(in rect: CGRect, expanded: Bool)
+    /// `sorted` is where the sorted column is, and `rowLine` the line below a row.
+    func drawListBackground(in rect: CGRect, sorted: Range<CGFloat>?, rowLine: CGFloat?)
     func drawFolderIcon(in rect: CGRect)
+    /// A folder that is already open in a window.
+    func drawOpenFolderIcon(in rect: CGRect)
     func drawDiskIcon(in rect: CGRect)
+    func drawComputerIcon(in rect: CGRect)
     /// Drawn over an icon of the same size to mark an alias.
     func drawAliasBadge(in rect: CGRect)
 }

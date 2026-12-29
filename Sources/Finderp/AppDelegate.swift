@@ -73,7 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Where an item's icon is showing in its parent folder's window, if it is.
     private func iconFrame(of url: URL) -> CGRect? {
-        windows[url.deletingLastPathComponent().standardizedFileURL.path]?.iconFrame(for: url)
+        FolderPath.enclosing(url).flatMap { windows[$0.path]?.iconFrame(for: url) }
     }
 
     /// `icon` is where the window should appear to come from.

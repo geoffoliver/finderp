@@ -57,8 +57,9 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
         return collection.onScreen(CGRect(x: floor(cell.midX) - 16, y: cell.minY + 4, width: 32, height: 32))
     }
 
-    func show(_ new: [FileItem]) {
+    func show(_ tree: FolderTree) {
         _ = view
+        let new = tree.root.items
         guard new != items else { return }
         let selection = selectedURLs
         items = new
@@ -72,6 +73,12 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
         let selection = selectedURLs
         collection.reloadData()
         selectedURLs = selection
+    }
+
+    func openFoldersChanged() {
+        for case let cell as IconCell in collection.visibleItems() {
+            if let path = collection.indexPath(for: cell) { cell.show(items[path.item], look: look) }
+        }
     }
 
     func collectionView(_ view: NSCollectionView, numberOfItemsInSection section: Int) -> Int { items.count }

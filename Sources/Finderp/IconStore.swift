@@ -26,7 +26,8 @@ final class IconStore {
     /// Returns something to show now. If a better icon has to be read from
     /// disk, `later` is called with it.
     func icon(for item: FileItem, skin: any Skin, later: @escaping (NSImage) -> Void) -> NSImage {
-        if item.kind == .folder { return folderIcon(skin) }
+        if item.kind == .folder, item.isVolume { return diskIcon(skin) }
+        if item.kind == .folder { return folderIcon(skin, isOpen: OpenFolders.shared.contains(item.url)) }
         let key = "\(item.isAlias ? skin.id : "")|\(item.url.path)|\(item.modified?.timeIntervalSinceReferenceDate ?? 0)"
         if let image = cache.object(forKey: key as NSString) { return image }
         if waiting[key] != nil {
@@ -51,19 +52,30 @@ final class IconStore {
 
     /// The small icon for a title bar or path menu.
     func titleIcon(for folder: URL, skin: any Skin) -> NSImage {
-        let isDisk = FolderPath.isDisk(folder)
+        let isComputer = FolderPath.isComputer(folder), isDisk = FolderPath.isDisk(folder)
         return NSImage(size: CGSize(width: 16, height: 16), flipped: true) { rect in
-            MainActor.assumeIsolated { isDisk ? skin.drawDiskIcon(in: rect) : skin.drawFolderIcon(in: rect) }
+            MainActor.assumeIsolated { isComputer ? skin.drawComputerIcon(in: rect) : isDisk ? skin.drawDiskIcon(in: rect) : skin.drawFolderIcon(in: rect) }
             return true
         }
     }
 
-    private func folderIcon(_ skin: any Skin, alias: Bool = false) -> NSImage {
-        let key = alias ? skin.id + "|alias" : skin.id
+    private func diskIcon(_ skin: any Skin) -> NSImage {
+        let key = skin.id + "|disk"
+        if let image = folderIcons[key] { return image }
+        let image = NSImage(size: CGSize(width: 32, height: 32), flipped: true) { rect in
+            MainActor.assumeIsolated { skin.drawDiskIcon(in: rect) }
+            return true
+        }
+        folderIcons[key] = image
+        return image
+    }
+
+    private func folderIcon(_ skin: any Skin, alias: Bool = false, isOpen: Bool = false) -> NSImage {
+        let key = skin.id + (alias ? "|alias" : isOpen ? "|open" : "")
         if let image = folderIcons[key] { return image }
         let image = NSImage(size: CGSize(width: 32, height: 32), flipped: true) { rect in
             MainActor.assumeIsolated {
-                skin.drawFolderIcon(in: rect)
+                if isOpen { skin.drawOpenFolderIcon(in: rect) } else { skin.drawFolderIcon(in: rect) }
                 if alias { skin.drawAliasBadge(in: rect) }
             }
             return true
@@ -80,7 +92,7 @@ extension NSImage {
         context.beginTransparencyLayer(in: rect, auxiliaryInfo: nil)
         draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
         if selected {
-            NSColor(deviceWhite: 0, alpha: 0.45).setFill()
+            NSColor(deviceWhite: 0, alpha: 0.5).setFill()
             rect.fill(using: .sourceAtop)
         }
         context.endTransparencyLayer()

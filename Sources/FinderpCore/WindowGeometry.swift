@@ -11,10 +11,18 @@ public enum WindowGeometry {
         shaded(frame, height: height)
     }
 
-    /// `dx` and `dy` are how far the pointer moved. The top left stays put.
-    public static func resized(_ start: CGRect, dx: CGFloat, dy: CGFloat, minimum: CGSize) -> CGRect {
-        let width = max(minimum.width, start.width + dx), height = max(minimum.height, start.height - dy)
-        return CGRect(x: start.minX, y: start.maxY - height, width: width, height: height)
+    public struct Edges: OptionSet, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let left = Edges(rawValue: 1), right = Edges(rawValue: 2), bottom = Edges(rawValue: 4)
+    }
+
+    /// `dx` and `dy` are how far the pointer moved. Only `edges` move with it.
+    public static func resized(_ start: CGRect, dx: CGFloat, dy: CGFloat, edges: Edges = [.right, .bottom], minimum: CGSize) -> CGRect {
+        let wider = edges.contains(.left) ? -dx : edges.contains(.right) ? dx : 0
+        let width = max(minimum.width, start.width + wider)
+        let height = edges.contains(.bottom) ? max(minimum.height, start.height - dy) : start.height
+        return CGRect(x: edges.contains(.left) ? start.maxX - width : start.minX, y: start.maxY - height, width: width, height: height)
     }
 
     /// Moves a frame only if its title bar could not otherwise be grabbed.

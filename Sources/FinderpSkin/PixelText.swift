@@ -18,7 +18,7 @@ enum PixelText {
     /// Letter widths of the original Geneva 10, where they differ from the
     /// outline font's rounded widths. Measured from a Mac OS 9 screen.
     private static let geneva10: [Character: Int] = [
-        "A": 6, "B": 7, "C": 6, "I": 4, "M": 9, "P": 7, "W": 10, "a": 5, "d": 5, "e": 5, "g": 5, "i": 4, "l": 4, "o": 5, "r": 5,
+        "A": 6, "B": 7, "C": 6, "I": 4, "M": 9, "P": 7, "R": 7, "W": 10, "a": 5, "d": 5, "e": 5, "g": 5, "i": 4, "l": 4, "o": 5, "r": 6, "x": 6, "z": 5, "®": 10,
     ]
 
     /// Nil when the font lacks a character, such as an emoji.

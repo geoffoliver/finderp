@@ -1,6 +1,7 @@
 import AppKit
 import FinderpCore
 import FinderpSkin
+import SystemConfiguration
 
 /// One open folder.
 final class FolderWindowController: NSWindowController, NSWindowDelegate {
@@ -12,12 +13,15 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     private let look: SkinAppearance
     private let preferences: Preferences
-    private let model: FolderModel
+    private let tree: FolderTree
+    private var model: FolderModel { tree.root }
     private let container: FolderContainerView
     private var content: any FolderContent
     private var viewMode: ViewMode
     private var columnWidths: [String: Double]?
+    private var savedExpansion: [String]
     private var observers: [any NSObjectProtocol] = []
+    private var diskObservers: [any NSObjectProtocol] = []
 
     private var classicWindow: ClassicWindow? { window as? ClassicWindow }
 
@@ -27,7 +31,9 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         self.preferences = preferences
         viewMode = state.viewMode
         columnWidths = state.columnWidths
-        model = FolderModel(url: folder, sortOrder: state.sort)
+        savedExpansion = state.expandedFolders ?? []
+        tree = FolderTree(root: FolderModel(url: folder, sortOrder: state.sort), expanded: savedExpansion)
+        tree.showsExpanded = state.viewMode == .list
         content = Self.makeContent(state.viewMode, look: look, preferences: preferences, sort: state.sort, widths: state.columnWidths)
         container = FolderContainerView(look: look)
         let window = ClassicWindow(frame: state.frame, content: container, appearance: look)
@@ -42,9 +48,10 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             return CGSize(width: size.width, height: size.height + look.skin.metrics.infoBarHeight)
         }
         window.onShadeChange = { [weak self] in self?.stateChanged() }
-        container.onRetry = { [weak self] in self?.model.reload() }
+        container.onRetry = { [weak self] in self?.tree.reload() }
         install(content)
-        model.onChange = { [weak self] in self?.modelChanged() }
+        tree.onChange = { [weak self] in self?.modelChanged() }
+        tree.onDeepLimit = { NSSound.beep() }
         observers = [(Notification.Name.skinAppearanceDidChange, look as AnyObject), (.preferencesDidChange, preferences)].map { name, sender in
             NotificationCenter.default.addObserver(forName: name, object: sender, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -53,9 +60,21 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
                 }
             }
         }
+        observers.append(NotificationCenter.default.addObserver(forName: .openFoldersDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.content.openFoldersChanged() }
+        })
+        if FolderPath.isComputer(folder) {
+            // A disk's folder can appear a moment before the disk does.
+            for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
+                diskObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.tree.reload() }
+                })
+            }
+        }
+        OpenFolders.shared.add(folder)
         if state.isShaded { window.setShaded(true) }
         modelChanged()
-        model.start()
+        tree.start()
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -77,17 +96,19 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         }
         container.contentView = content.view
         container.showsGrid = content is IconViewController
+        container.contentCoversLine = content is ListViewController
         window?.initialFirstResponder = content.focusView
         window?.makeFirstResponder(content.focusView)
     }
 
     private func modelChanged() {
-        content.show(model.items)
+        content.show(tree)
+        if tree.expandedFolders != savedExpansion { stateChanged() }
         container.availableBytes = model.availableBytes
         switch model.phase {
         case .loading where model.items.isEmpty: container.status = .loading
         case .failed(let message, let isPermission): container.status = .failed(message, isPermission: isPermission)
-        default: container.status = .items(model.items.count)
+        default: container.status = .items(tree.visibleNodes.count { $0.item != nil })
         }
     }
 
@@ -95,29 +116,32 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         guard mode != viewMode else { return }
         let selection = content.selectedURLs
         viewMode = mode
+        tree.showsExpanded = mode == .list
         content = Self.makeContent(mode, look: look, preferences: preferences, sort: model.sortOrder, widths: columnWidths)
         install(content)
-        content.show(model.items)
+        content.show(tree)
         content.selectedURLs = selection
         stateChanged()
     }
 
     private func setSort(_ sort: FolderSort) {
         guard sort != model.sortOrder else { return }
-        model.sortOrder = sort
+        tree.sortOrder = sort
         (content as? ListViewController)?.setSort(sort)
         stateChanged()
     }
 
     private func stateChanged() {
         guard let window = classicWindow else { return }
+        savedExpansion = tree.expandedFolders
         onStateChange?(FolderViewState(frame: window.expandedFrame, viewMode: viewMode, sort: model.sortOrder,
-                                       isShaded: window.isShaded, columnWidths: columnWidths))
+                                       isShaded: window.isShaded, columnWidths: columnWidths,
+                                       expandedFolders: savedExpansion.isEmpty ? nil : savedExpansion))
     }
 
     func iconFrame(for url: URL) -> CGRect? { classicWindow?.isShaded == true ? nil : content.iconFrame(for: url) }
 
-    /// This folder, then each one that contains it, ending with the disk.
+    /// This folder, then each one that contains it, ending with the disk and the computer.
     func pathMenu() -> NSMenu {
         let menu = NSMenu(), font = look.font(.system).font
         for url in FolderPath.hierarchy(of: folder) {
@@ -134,14 +158,13 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Menu commands
 
     @objc func openSelection(_ sender: Any?) {
-        let selected = content.selectedURLs
-        onOpen?(model.items.filter { selected.contains($0.url) })
+        onOpen?(tree.items(at: content.selectedURLs))
     }
-    @objc func openEnclosingFolder(_ sender: Any?) { onOpenFolder?(folder.deletingLastPathComponent()) }
+    @objc func openEnclosingFolder(_ sender: Any?) { if let url = FolderPath.enclosing(folder) { onOpenFolder?(url) } }
     @objc private func openFromPath(_ sender: NSMenuItem) { if let url = sender.representedObject as? URL { onOpenFolder?(url) } }
     @objc func viewAsIcons(_ sender: Any?) { setViewMode(.icons) }
     @objc func viewAsList(_ sender: Any?) { setViewMode(.list) }
-    @objc func refresh(_ sender: Any?) { model.reload() }
+    @objc func refresh(_ sender: Any?) { tree.reload() }
     @objc func sortBy(_ sender: NSMenuItem) {
         if let key = (sender.representedObject as? String).flatMap(SortKey.init) { setSort(FolderSort(key: key)) }
     }
@@ -149,7 +172,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(openSelection(_:)): return !content.selectedURLs.isEmpty
-        case #selector(openEnclosingFolder(_:)): return folder.path != "/"
+        case #selector(openEnclosingFolder(_:)): return FolderPath.enclosing(folder) != nil
         case #selector(viewAsIcons(_:)): item.state = viewMode == .icons ? .on : .off
         case #selector(viewAsList(_:)): item.state = viewMode == .list ? .on : .off
         case #selector(sortBy(_:)): item.state = item.representedObject as? String == model.sortOrder.key.rawValue ? .on : .off
@@ -162,9 +185,12 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     func windowDidMove(_ notification: Notification) { stateChanged() }
     func windowDidResize(_ notification: Notification) { stateChanged() }
-    func windowDidBecomeKey(_ notification: Notification) { model.refreshIfRemote() }
+    func windowDidBecomeKey(_ notification: Notification) { tree.refreshIfRemote() }
     func windowWillClose(_ notification: Notification) {
-        model.stop()
+        tree.stop()
+        diskObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        diskObservers = []
+        OpenFolders.shared.remove(folder)
         onClose?()
     }
 }
@@ -174,8 +200,11 @@ extension FolderWindowController: NSMenuItemValidation {}
 extension URL {
     /// A folder's name without asking the disk, which could be a slow server.
     var nameWithoutDisk: String { lastPathComponent.replacingOccurrences(of: ":", with: "/") }
-    /// The same, except that the startup disk goes by its own name.
-    var displayName: String { path == "/" ? FileManager.default.displayName(atPath: "/") : nameWithoutDisk }
+    /// The same, except that the startup disk and the computer go by their own names.
+    var displayName: String {
+        if FolderPath.isComputer(self) { return SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Computer" }
+        return path == "/" ? FileManager.default.displayName(atPath: "/") : nameWithoutDisk
+    }
 }
 
 /// The strip saying how many items there are, and the view below it.
@@ -189,6 +218,8 @@ final class FolderContainerView: NSView, ActivityDependent {
     var status: Status = .loading { didSet { if status != oldValue { statusChanged() } } }
     var availableBytes: Int64? { didSet { if availableBytes != oldValue { needsDisplay = true } } }
     var showsGrid = false { didSet { needsDisplay = true } }
+    /// A list's headings draw their own top line over the strip's bottom line.
+    var contentCoversLine = false { didSet { needsLayout = true } }
     var contentView: NSView? {
         didSet {
             oldValue?.removeFromSuperview()
@@ -230,7 +261,8 @@ final class FolderContainerView: NSView, ActivityDependent {
     override func layout() {
         super.layout()
         let area = CGRect(x: 0, y: infoBar.maxY, width: bounds.width, height: max(0, bounds.height - infoBar.maxY))
-        contentView?.frame = area
+        let overlap: CGFloat = contentCoversLine ? 1 : 0
+        contentView?.frame = CGRect(x: 0, y: area.minY - overlap, width: area.width, height: area.height + overlap)
         let width = max(0, min(360, area.width - 40))
         messageText.preferredMaxLayoutWidth = width
         let height = message.fittingSize.height

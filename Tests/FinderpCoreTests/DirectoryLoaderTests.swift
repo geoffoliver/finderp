@@ -103,4 +103,11 @@ import Testing
         let safari = items.filter { $0.url.lastPathComponent == "Safari.app" }
         #expect(safari.map(\.kind) == [.application])
     }
+    @Test func theComputerListsOnlyDisks() async throws {
+        let items = try await DirectoryLoader().loadAll(FolderPath.computer)
+        let startup = try #require(items.first { $0.url.path == "/" })
+        #expect(startup.kind == .folder && !startup.isAlias)
+        #expect(startup.name == FileManager.default.displayName(atPath: "/"))
+        #expect(items.filter { !$0.isVolume }.isEmpty)
+    }
 }

@@ -55,6 +55,7 @@ public struct DirectoryLoader: Sendable {
     private func enumerate(_ folder: URL, cancelled: CancelFlag, yield: ([FileItem]) -> Void) throws {
         var batch: [FileItem] = []
         var seen: Set<String> = []
+        let isComputer = FolderPath.isComputer(folder)
         let extras = Self.systemCounterparts(of: folder).filter { FileManager.default.fileExists(atPath: $0.path) }
         for source in [folder] + extras {
             guard try source.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
@@ -68,7 +69,7 @@ public struct DirectoryLoader: Sendable {
 
             for case let url as URL in entries {
                 if cancelled.isSet { return }
-                guard !seen.contains(url.lastPathComponent), let item = try readItem(url) else { continue }
+                guard !seen.contains(url.lastPathComponent), let item = try isComputer ? readDisk(url) : readItem(url) else { continue }
                 if item.isHidden && !showHidden { continue }
                 seen.insert(url.lastPathComponent)
                 batch.append(item)
@@ -77,6 +78,16 @@ public struct DirectoryLoader: Sendable {
             if let error = failure.error { throw error }
         }
         if !batch.isEmpty { yield(batch) }
+    }
+
+    /// The startup disk is listed among the others as a link to "/". Leaves out
+    /// disks macOS keeps to itself, and folders left where a disk used to be.
+    private func readDisk(_ url: URL) throws -> FileItem? {
+        let link = try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)
+        let disk = link == "/" ? URL(fileURLWithPath: "/", isDirectory: true) : url
+        let values = try? disk.resourceValues(forKeys: [.isVolumeKey, .volumeIsBrowsableKey])
+        guard values?.isVolume == true, values?.volumeIsBrowsable != false else { return nil }
+        return try readItem(disk)
     }
 
     /// Returns nil for an item deleted while the folder was being read. An item

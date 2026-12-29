@@ -4,7 +4,7 @@ import FinderpSkin
 
 /// A borderless window that draws its own frame and does what a titled window
 /// would otherwise do for us.
-final class ClassicWindow: NSWindow {
+class ClassicWindow: NSWindow {
     private let look: SkinAppearance
     private let frameView: ClassicFrameView
     private var userFrame: CGRect?
@@ -28,7 +28,7 @@ final class ClassicWindow: NSWindow {
     init(frame: CGRect, content: NSView, appearance look: SkinAppearance) {
         self.look = look
         frameView = ClassicFrameView(content: content, look: look)
-        super.init(contentRect: frame, styleMask: [.borderless, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        super.init(contentRect: frame, styleMask: [.borderless, .closable, .miniaturizable], backing: .buffered, defer: false)
         isReleasedWhenClosed = false
         // The skin draws its own hard shadow, inside the window.
         hasShadow = false
@@ -43,6 +43,9 @@ final class ClassicWindow: NSWindow {
         setFrame(frame, display: false)
     }
 
+    /// The style mask leaves this out because macOS would then cover the corners
+    /// of the title bar, boxes included. `ClassicFrameView` resizes instead.
+    override var isResizable: Bool { !isShaded }
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     override var title: String {
@@ -72,7 +75,6 @@ final class ClassicWindow: NSWindow {
         if shaded {
             let full = frame
             expandedHeight = full.height
-            styleMask.remove(.resizable)
             frameView.isShaded = true
             setFrame(WindowGeometry.shaded(full, height: shadedHeight), display: true)
         } else {
@@ -80,7 +82,6 @@ final class ClassicWindow: NSWindow {
             expandedHeight = nil
             setFrame(full, display: false)
             frameView.isShaded = false
-            styleMask.insert(.resizable)
             frameView.needsLayout = true
             displayIfNeeded()
         }
@@ -88,6 +89,15 @@ final class ClassicWindow: NSWindow {
     }
 
     @objc func toggleShade(_ sender: Any?) { setShaded(!isShaded) }
+
+    /// Resizes until the mouse button is let go.
+    func dragEdges(_ edges: WindowGeometry.Edges) {
+        let start = frame, from = NSEvent.mouseLocation
+        while let next = nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), next.type != .leftMouseUp {
+            let now = NSEvent.mouseLocation
+            setFrame(WindowGeometry.resized(start, dx: now.x - from.x, dy: now.y - from.y, edges: edges, minimum: minSize), display: true)
+        }
+    }
 
     // MARK: Standard commands
 
@@ -145,6 +155,7 @@ final class ClassicFrameView: NSView {
             content.isHidden = isShaded
             growBox.isHidden = isShaded
             needsDisplay = true
+            window?.invalidateCursorRects(for: self)
         }
     }
 
@@ -235,8 +246,39 @@ final class ClassicFrameView: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    // MARK: Resizing
+
+    /// Which edges a drag from here would move. The title bar has none.
+    func edges(at point: CGPoint) -> WindowGeometry.Edges {
+        let m = look.skin.metrics, corner: CGFloat = 16
+        guard !isShaded, bounds.contains(point), point.y >= m.titleBarHeight, !contentArea.contains(point) else { return [] }
+        var edges: WindowGeometry.Edges = []
+        let low = point.y >= bounds.maxY - corner
+        if point.x < (low ? corner : m.border) { edges.insert(.left) }
+        if point.x >= bounds.maxX - (low ? corner : m.border + m.shadow) { edges.insert(.right) }
+        if point.y >= contentArea.maxY || low && !edges.isEmpty { edges.insert(.bottom) }
+        return edges
+    }
+
+    override func resetCursorRects() {
+        guard !isShaded else { return }
+        let area = contentArea, corner: CGFloat = 16, side = max(0, bounds.maxY - corner - area.minY)
+        let low = bounds.maxY - corner
+        addCursorRect(CGRect(x: 0, y: area.minY, width: area.minX, height: side), cursor: .frameResize(position: .left, directions: .all))
+        addCursorRect(CGRect(x: area.maxX, y: area.minY, width: bounds.maxX - area.maxX, height: side), cursor: .frameResize(position: .right, directions: .all))
+        addCursorRect(CGRect(x: corner, y: area.maxY, width: max(0, bounds.width - 2 * corner), height: bounds.maxY - area.maxY), cursor: .frameResize(position: .bottom, directions: .all))
+        for rect in [CGRect(x: 0, y: low, width: area.minX, height: corner), CGRect(x: 0, y: area.maxY, width: corner, height: bounds.maxY - area.maxY)] {
+            addCursorRect(rect, cursor: .frameResize(position: .bottomLeft, directions: .all))
+        }
+        // The grow box covers most of the other corner.
+        for rect in [CGRect(x: area.maxX, y: low, width: bounds.maxX - area.maxX, height: corner), CGRect(x: bounds.maxX - corner, y: area.maxY, width: corner, height: bounds.maxY - area.maxY)] {
+            addCursorRect(rect, cursor: .frameResize(position: .bottomRight, directions: .all))
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
+        let point = convert(event.locationInWindow, from: nil), edges = edges(at: point)
+        if !edges.isEmpty { (window as? ClassicWindow)?.dragEdges(edges); return }
         guard titleBar.contains(point), let window = window as? ClassicWindow else { return }
         if event.modifierFlags.contains(.command) {
             showTitleMenu(at: point)
@@ -258,7 +300,7 @@ final class ClassicFrameView: NSView {
 
 /// A close, zoom or collapse box.
 final class TitleBarBoxView: NSView {
-    private let kind: TitleBarBox
+    let kind: TitleBarBox
     private let look: SkinAppearance
     private var isPressed = false { didSet { if isPressed != oldValue { needsDisplay = true } } }
 
@@ -278,6 +320,8 @@ final class TitleBarBoxView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         look.skin.drawBox(kind, in: bounds, pressed: isPressed)
     }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         isPressed = true
@@ -318,11 +362,6 @@ final class GrowBoxView: NSView, ActivityDependent {
     override func draw(_ dirtyRect: NSRect) { look.skin.drawGrowBox(in: bounds, active: isInActiveWindow) }
 
     override func mouseDown(with event: NSEvent) {
-        guard let window else { return }
-        let start = window.frame, from = NSEvent.mouseLocation
-        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), next.type != .leftMouseUp {
-            let now = NSEvent.mouseLocation
-            window.setFrame(WindowGeometry.resized(start, dx: now.x - from.x, dy: now.y - from.y, minimum: window.minSize), display: true)
-        }
+        (window as? ClassicWindow)?.dragEdges([.right, .bottom])
     }
 }

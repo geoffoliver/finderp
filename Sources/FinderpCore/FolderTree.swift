@@ -63,6 +63,17 @@ public final class FolderTree {
         }
     }
 
+    public var showsHidden: Bool {
+        get { loader.showHidden }
+        set {
+            guard newValue != loader.showHidden else { return }
+            loader.showHidden = newValue
+            root.loader = loader
+            for node in open.values { node.model?.loader = loader }
+            if root.isStarted { reload() }
+        }
+    }
+
     public var sortOrder: FolderSort {
         get { root.sortOrder }
         set {
@@ -75,7 +86,7 @@ public final class FolderTree {
         }
     }
 
-    private let loader: DirectoryLoader
+    private var loader: DirectoryLoader
     private let deepLimit: Int
     private var remembered: Set<String>
     /// Folders still loading whose own subfolders should open when they finish.

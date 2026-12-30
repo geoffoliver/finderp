@@ -246,6 +246,21 @@ import Testing
         tree.stop()
     }
 
+    @Test func hiddenItemsComeAndGoInEveryExpandedFolder() async throws {
+        let t = try TemporaryFolder()
+        try t.folder("a"); try t.file("a/.x"); try t.file("a/y"); try t.folder(".b"); try t.file(".b/z")
+        let tree = try await open(t, expanded: ["a"])
+        try await wait("not restored") { outline(tree) == ["a", ".y"] }
+        tree.showsHidden = true
+        try await wait("not shown") { outline(tree) == [".b", "a", "..x", ".y"] }
+        // Folders expanded from now on follow it too.
+        tree.expand([try node(".b", tree)])
+        try await wait("not expanded") { outline(tree) == [".b", ".z", "a", "..x", ".y"] }
+        tree.showsHidden = false
+        try await wait("not hidden") { outline(tree) == ["a", ".y"] }
+        tree.stop()
+    }
+
     @Test func onlyTheNamedFoldersAreReadAgain() async throws {
         let t = try TemporaryFolder(), reads = Mutex<[String]>([])
         try t.folder("a"); try t.file("a/x"); try t.folder("b"); try t.file("b/y")

@@ -53,6 +53,7 @@ enum MainMenu {
             item("Sort by Date Modified", #selector(Folder.sortBy(_:)), "", [], SortKey.modified.rawValue),
             item("Sort by Size", #selector(Folder.sortBy(_:)), "", [], SortKey.size.rawValue),
             item("Sort by Kind", #selector(Folder.sortBy(_:)), "", [], SortKey.kind.rawValue), .separator(),
+            item("Show Hidden Files", #selector(AppDelegate.toggleHiddenFiles(_:)), ".", [.command, .shift]),
             item("Refresh", #selector(Folder.refresh(_:)), "r"),
         ])
         let home = URL.homeDirectory

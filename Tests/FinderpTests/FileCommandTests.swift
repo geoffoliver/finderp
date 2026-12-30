@@ -481,7 +481,60 @@ extension WindowTests { @MainActor @Suite(.serialized) final class FileCommandTe
         #expect(try shortcut("Go to Folder…") == "shift cmd g")
     }
 
+    /// Uses the key itself, since Shift changes the character it types.
+    @Test func shiftCommandPeriodIsShowHiddenFiles() throws {
+        let menu = MainMenu.build(), target = MenuTarget()
+        let item = try #require(menu.items.flatMap { $0.submenu?.items ?? [] }.first { $0.action == #selector(AppDelegate.toggleHiddenFiles(_:)) })
+        item.target = target
+        #expect(item.title == "Show Hidden Files" && item.menu?.title == "View")
+        let key = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 47, keyDown: true))
+        key.flags = [.maskCommand, .maskShift]
+        #expect(menu.performKeyEquivalent(with: try #require(NSEvent(cgEvent: key))))
+        #expect(target.count == 1)
+    }
+
     // MARK: The whole app
+
+    @Test(arguments: [ViewMode.icons, .list]) func hiddenFilesAreShownInEveryWindowAndRemembered(mode: ViewMode) async throws {
+        try Data().write(to: folder.appendingPathComponent(".secret"))
+        let app = app(), alpha = folder.appendingPathComponent("Alpha"), item = NSMenuItem(title: "", action: #selector(AppDelegate.toggleHiddenFiles(_:)), keyEquivalent: "")
+        try Data().write(to: alpha.appendingPathComponent(".also"))
+        [folder, alpha].forEach { app.openFolder($0) }
+        try await wait("never opened") { app.windows.count == 2 && app.windows.values.allSatisfy { $0.tree.root.phase == .loaded } }
+        let c = try #require(app.windows[folder.path]), other = try #require(app.windows[alpha.path])
+        if mode == .list { c.viewAsList(nil) }
+        #expect(app.validateMenuItem(item) && item.state == .off && !names(c).contains(".secret"))
+        select("one.txt", in: c)
+        app.toggleHiddenFiles(nil)
+        try await wait("not shown") { self.names(c).contains(".secret") && self.names(other).contains(".also") }
+        #expect(app.validateMenuItem(item) && item.state == .on && preferences.showsHiddenFiles)
+        #expect(selected(c) == ["one.txt"])
+        try await WindowTests.snapshot(c, "hidden-\(mode)")
+        // Windows opened later follow it too.
+        let beta = folder.appendingPathComponent("Beta")
+        try Data().write(to: beta.appendingPathComponent(".third"))
+        app.openFolder(beta)
+        try await wait("not shown in a new window") { app.windows[beta.path].map(self.names) == [".third"] }
+        app.toggleHiddenFiles(nil)
+        try await wait("not hidden") { !self.names(c).contains(".secret") && self.names(other) == ["inner"] }
+        #expect(selected(c) == ["one.txt"])
+        app.windows.values.forEach { $0.window?.close() }
+    }
+
+    @Test func hiddenItemsHavePalerIcons() throws {
+        func alpha(dimmed: Bool) throws -> CGFloat {
+            let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 16, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                                    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            let image = NSImage(size: CGSize(width: 16, height: 16), flipped: false) { NSColor.red.setFill(); $0.fill(); return true }
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            image.drawIcon(in: CGRect(x: 0, y: 0, width: 16, height: 16), selected: false, dimmed: dimmed)
+            return try #require(rep.colorAt(x: 8, y: 8)).alphaComponent
+        }
+        #expect(try alpha(dimmed: false) == 1)
+        #expect(abs(try alpha(dimmed: true) - 0.5) < 0.02)
+    }
 
     func app() -> AppDelegate {
         AppDelegate(store: WindowStateStore(file: base.appendingPathComponent("state.json")), commands: commands, look: look, preferences: preferences)
@@ -530,3 +583,8 @@ extension WindowTests { @MainActor @Suite(.serialized) final class FileCommandTe
         #expect(asked == ["~/nowhere", "~/nowhere"])
     }
 } }
+
+private final class MenuTarget: NSObject {
+    var count = 0
+    @objc func toggleHiddenFiles(_ sender: Any?) { count += 1 }
+}

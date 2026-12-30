@@ -10,7 +10,7 @@ public struct DirectoryLoader: Sendable {
 
     private static let queue = DispatchQueue(label: "finderp.directory-loader", qos: .userInitiated, attributes: .concurrent)
 
-    let showHidden: Bool
+    var showHidden: Bool
     let batchSize: Int
     let read: Reader
 
@@ -70,7 +70,11 @@ public struct DirectoryLoader: Sendable {
             for case let url as URL in entries {
                 if cancelled.isSet { return }
                 guard !seen.contains(url.lastPathComponent), let item = try isComputer ? readDisk(url) : readItem(url) else { continue }
-                if item.isHidden && !showHidden { continue }
+                if item.isHidden {
+                    // The hidden link to Safari would take the place of the real one.
+                    let isStandIn = item.isAlias && source == folder && extras.contains { FileManager.default.fileExists(atPath: $0.appending(path: url.lastPathComponent).path) }
+                    if !showHidden || isStandIn { continue }
+                }
                 seen.insert(url.lastPathComponent)
                 batch.append(item)
                 if batch.count == batchSize { yield(batch); batch = [] }

@@ -478,7 +478,7 @@ final class ListCellView: NSView {
         let selected = (superview as? NSTableRowView)?.isSelected == true
         let p = look.skin.palette, font = look.font(.views), layout = ListLayout(depth: node.depth, height: bounds.height)
         if key == .name, node.isExpandable { look.skin.drawTriangle(in: layout.triangle, expanded: node.isExpanded) }
-        icon?.drawIcon(in: layout.icon, selected: selected)
+        icon?.drawIcon(in: layout.icon, selected: selected, dimmed: node.item?.isHidden == true)
         if hidesName { return }
         // As in Mac OS 9, a selected name is cut out of its box, showing the row.
         let isCut = selected && key == .name

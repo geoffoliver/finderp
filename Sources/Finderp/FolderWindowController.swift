@@ -60,10 +60,12 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         container.onRetry = { [weak self] in self?.tree.reload() }
         install(content)
         tree.onChange = { [weak self] in self?.modelChanged() }
+        tree.showsHidden = preferences.showsHiddenFiles
         tree.onDeepLimit = { NSSound.beep() }
         observers = [(Notification.Name.skinAppearanceDidChange, look as AnyObject), (.preferencesDidChange, preferences)].map { name, sender in
             NotificationCenter.default.addObserver(forName: name, object: sender, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    if let self { self.tree.showsHidden = self.preferences.showsHiddenFiles }
                     self?.content.appearanceChanged()
                     self?.container.needsDisplay = true
                 }

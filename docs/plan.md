@@ -251,8 +251,8 @@ a clear error, and the rest of the app stays responsive.
 
 ### Stage 4: settings and System 7
 
-1. More settings: skin, icon size, calculated folder sizes, windows per folder, start folder, hidden
-   files, extensions, windowshade on double-click.
+1. More settings: skin, icon size, calculated folder sizes, windows per folder, start folder,
+   extensions, windowshade on double-click.
 2. System 7 skin, switching live. Get screenshots or an emulated System 7 first,
    and hold the drawing to pixel values read from them, as for Platinum.
 3. Search, using Spotlight where indexed and a cancellable name search elsewhere.

@@ -103,6 +103,14 @@ Choices made in 2b, easy to change:
 - Go to Folder looks for paths without "/" or "~" in the front window's folder.
 - An undo that fails is dropped from the list, after an explanation.
 
+## Hidden files
+
+Asked for by Geoff, 2026-12-30. View > Show Hidden Files, or Shift-Cmd-period,
+applies to every window and is remembered (`Preferences.showsHiddenFiles`).
+Hidden items have paler icons. In Applications, the hidden link to Safari stays
+out of sight, because the real Safari is already listed. Hiding them again
+forgets which hidden folders were expanded.
+
 ## Tried by hand
 
 Geoff tried these in the running app on 2026-12-30, and all worked: Move to Trash
@@ -122,13 +130,13 @@ long names and near window edges. Clicking a name to rename was added afterwards
 ## Watch for in later pieces
 
 - Duplicating something large shows no progress and cannot be stopped until 2c.
-- Go to Folder cannot select a hidden file, since hidden files are not listed.
+- Go to Folder can select a hidden file only while hidden files are shown.
 - Replacing a folder (2c) reports it as gone, so its window closes.
 - Some servers refuse extended attributes. Copies to them may fail (Stage 3).
 
 ## Checking
 
-`scripts/test.sh` runs everything (215 tests, about 35 seconds). The engine's
+`scripts/test.sh` runs everything (219 tests, about 35 seconds). The engine's
 tests touch only their own temporary folders and small disk images, which they
 mount inside those folders. On 2026-12-30, six safety rules were broken on purpose
 in scratch copies (never overwrite, unchanged original, disks inside folders,

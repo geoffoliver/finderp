@@ -30,6 +30,10 @@ final class Preferences {
         get { defaults.object(forKey: "usesRelativeDates") as? Bool ?? true }
         set { set(newValue, "usesRelativeDates") }
     }
+    var showsHiddenFiles: Bool {
+        get { defaults.bool(forKey: "showsHiddenFiles") }
+        set { set(newValue, "showsHiddenFiles") }
+    }
     /// Columns in list views, besides the name.
     var columns: Set<SortKey> {
         get { defaults.stringArray(forKey: "columns").map { Set($0.compactMap(SortKey.init)) } ?? [.modified, .size, .kind] }

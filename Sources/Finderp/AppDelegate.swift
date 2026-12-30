@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func goToPlace(_ sender: NSMenuItem) { if let url = sender.representedObject as? URL { openFolder(url) } }
     @objc func showSettings(_ sender: Any?) { settings.window?.makeKeyAndOrderFront(nil) }
 
+    @objc func toggleHiddenFiles(_ sender: Any?) { preferences.showsHiddenFiles.toggle() }
     @objc func goToFolder(_ sender: Any?) { goTo.showWindow(sender) }
     // For when no window is open. Otherwise the window does it.
     @objc func undo(_ sender: Any?) { Task { await commands.undo() } }
@@ -68,14 +69,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(toggleHiddenFiles(_:)): item.state = preferences.showsHiddenFiles ? .on : .off
         case #selector(undo(_:)):
             item.title = commands.undoTitle ?? "Undo"
             return commands.canUndo
         case #selector(redo(_:)):
             item.title = commands.redoTitle ?? "Redo"
             return commands.canRedo
-        default: return true
+        default: break
         }
+        return true
     }
 
     /// Opens a typed path, or shows it in its folder. Returns what was wrong if it cannot.

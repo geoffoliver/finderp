@@ -98,9 +98,13 @@ final class IconStore {
 }
 
 extension NSImage {
-    /// Draws the right way up in a flipped view. Selected icons are darkened.
-    func drawIcon(in rect: CGRect, selected: Bool) {
+    /// Draws the right way up in a flipped view. Selected icons are darkened,
+    /// and those of hidden items are paler.
+    func drawIcon(in rect: CGRect, selected: Bool, dimmed: Bool = false) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        if dimmed { context.setAlpha(0.5) }
         context.beginTransparencyLayer(in: rect, auxiliaryInfo: nil)
         draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
         if selected {

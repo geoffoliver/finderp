@@ -26,7 +26,8 @@ public final class FolderModel {
         didSet { if sortOrder != oldValue { items = sortOrder.sorted(items); onChange?() } }
     }
 
-    private let loader: DirectoryLoader
+    /// A change applies from the next reading.
+    var loader: DirectoryLoader
     private var task: Task<Void, Never>?
     private var needsAnotherLoad = false
     private var watcher: FolderWatcher?

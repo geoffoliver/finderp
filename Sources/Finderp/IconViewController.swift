@@ -316,7 +316,7 @@ final class IconCellView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let item, let look else { return }
-        icon?.drawIcon(in: iconRect, selected: isSelected)
+        icon?.drawIcon(in: iconRect, selected: isSelected, dimmed: item.isHidden)
         if hidesName { return }
         let (text, rect) = label(item, look)
         if isSelected {

@@ -95,8 +95,9 @@ import Testing
         #expect(afterCancel < 200)
     }
 
-    @Test func applicationsFolderIncludesSystemApplications() async throws {
-        let items = try await DirectoryLoader().loadAll(URL(fileURLWithPath: "/Applications"))
+    /// The hidden link to Safari must not take the place of the real one.
+    @Test(arguments: [false, true]) func applicationsFolderIncludesSystemApplications(showHidden: Bool) async throws {
+        let items = try await DirectoryLoader(showHidden: showHidden).loadAll(URL(fileURLWithPath: "/Applications"))
         let paths = items.map(\.url.path)
         #expect(paths.contains("/System/Applications/Calculator.app"))
         #expect(paths.filter { $0.hasSuffix("/Utilities") } == ["/Applications/Utilities"])

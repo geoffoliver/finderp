@@ -18,5 +18,6 @@
 	<key>NSDownloadsFolderUsageDescription</key><string>Finderp shows the files in your Downloads folder.</string>
 	<key>NSNetworkVolumesUsageDescription</key><string>Finderp shows the files on servers you connect to.</string>
 	<key>NSRemovableVolumesUsageDescription</key><string>Finderp shows the files on disks you connect.</string>
+	<key>NSAppleEventsUsageDescription</key><string>Finderp asks Finder to empty the Trash.</string>
 </dict>
 </plist>

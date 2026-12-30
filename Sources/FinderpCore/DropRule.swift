@@ -7,16 +7,26 @@ public struct MountedDisks: Sendable {
     init(points: [String]) { self.points = Set(points) }
 
     public static func current() -> MountedDisks {
+        let list = list()
+        return MountedDisks(points: list.isEmpty ? ["/"] : list.map(\.path))
+    }
+
+    /// Disks other than the startup disk that are not servers, and that macOS shows.
+    static func localDisks() -> [String] {
+        list().filter { $0.flags & UInt32(MNT_LOCAL) != 0 && $0.flags & UInt32(MNT_DONTBROWSE) == 0 && $0.path.hasPrefix("/Volumes/") }.map(\.path)
+    }
+
+    private static func list() -> [(path: String, flags: UInt32)] {
         let count = getfsstat(nil, 0, MNT_NOWAIT)
-        guard count > 0 else { return MountedDisks(points: ["/"]) }
+        guard count > 0 else { return [] }
         // Room for a few that appear meanwhile.
         let room = Int(count) + 4
         let list = Array(unsafeUninitializedCapacity: room) { (buffer: inout UnsafeMutableBufferPointer<statfs>, filled: inout Int) in
             filled = Int(max(0, getfsstat(buffer.baseAddress, Int32(room * MemoryLayout<statfs>.stride), MNT_NOWAIT)))
         }
-        return MountedDisks(points: list.map { entry in
-            withUnsafeBytes(of: entry.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        })
+        return list.map { entry in
+            (withUnsafeBytes(of: entry.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }, entry.f_flags)
+        }
     }
 
     /// Where the disk is mounted. The startup disk's two halves count as one.

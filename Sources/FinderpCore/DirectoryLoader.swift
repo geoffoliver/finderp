@@ -13,10 +13,12 @@ public struct DirectoryLoader: Sendable {
     var showHidden: Bool
     let batchSize: Int
     let read: Reader
+    let trash: TrashPlace
 
-    public init(showHidden: Bool = false, batchSize: Int = 256, read: @escaping Reader = { try FileItem(url: $0) }) {
+    public init(showHidden: Bool = false, batchSize: Int = 256, trash: TrashPlace = .system, read: @escaping Reader = { try FileItem(url: $0) }) {
         self.showHidden = showHidden
         self.batchSize = max(1, batchSize)
+        self.trash = trash
         self.read = read
     }
 
@@ -55,9 +57,14 @@ public struct DirectoryLoader: Sendable {
     private func enumerate(_ folder: URL, cancelled: CancelFlag, yield: ([FileItem]) -> Void) throws {
         var batch: [FileItem] = []
         var seen: Set<String> = []
-        let isComputer = FolderPath.isComputer(folder)
-        let extras = Self.systemCounterparts(of: folder).filter { FileManager.default.fileExists(atPath: $0.path) }
+        let isComputer = FolderPath.isComputer(folder), isTrash = trash.isTrash(folder)
+        let extras = (isTrash ? trash.others() : Self.systemCounterparts(of: folder)).filter { FileManager.default.fileExists(atPath: $0.path) }
         for source in [folder] + extras {
+            // Disks can have items of the same name in the Trash, and one that
+            // cannot be read should not hide the others.
+            if isTrash { seen = [] }
+            let isOptional = isTrash && source != folder
+            if isOptional, (try? source.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true { continue }
             guard try source.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
                 throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: source, NSLocalizedDescriptionKey: "This item is not a folder."])
             }
@@ -79,7 +86,7 @@ public struct DirectoryLoader: Sendable {
                 batch.append(item)
                 if batch.count == batchSize { yield(batch); batch = [] }
             }
-            if let error = failure.error { throw error }
+            if let error = failure.error, !isOptional { throw error }
         }
         if !batch.isEmpty { yield(batch) }
     }

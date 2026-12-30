@@ -7,9 +7,11 @@ import Testing
 /// AppKit's own dragging cannot run in tests, so these call what it would call.
 extension WindowTests.FileCommandTests {
     var beta: URL { folder.appendingPathComponent("Beta") }
+    /// AppKit's own unique names can repeat between processes, and the parts of the tests run side by side.
+    static func newPasteboard() -> NSPasteboard { NSPasteboard(name: NSPasteboard.Name("FinderpTests-\(UUID())")) }
     /// Never the real clipboard, which belongs to whoever is using this Mac.
     func usePasteboard() -> NSPasteboard {
-        let board = NSPasteboard.withUniqueName()
+        let board = Self.newPasteboard()
         commands.pasteboard = board
         return board
     }
@@ -117,7 +119,7 @@ extension WindowTests.FileCommandTests {
     }
     static let everything: NSDragOperation = [.copy, .move, .generic, .link, .delete]
     func drag(_ urls: [URL], over name: String?, _ c: FolderWindowController, allowing mask: NSDragOperation = everything) throws -> FakeDrag {
-        let board = NSPasteboard.withUniqueName()
+        let board = Self.newPasteboard()
         board.clearContents()
         board.writeObjects(urls as [NSURL])
         return FakeDrag(board, at: try place(name, c), mask, c.window)

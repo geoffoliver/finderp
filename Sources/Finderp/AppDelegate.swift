@@ -69,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func toggleHiddenFiles(_ sender: Any?) { preferences.showsHiddenFiles.toggle() }
     @objc func goToFolder(_ sender: Any?) { goTo.showWindow(sender) }
+    @objc func emptyTrash(_ sender: Any?) { Task { await commands.emptyTrash() } }
     // For when no window is open. Otherwise the window does it.
     @objc func undo(_ sender: Any?) { Task { await commands.undo() } }
     @objc func redo(_ sender: Any?) { Task { await commands.redo() } }
@@ -76,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(toggleHiddenFiles(_:)): item.state = preferences.showsHiddenFiles ? .on : .off
+        case #selector(emptyTrash(_:)): return commands.canEmptyTrash
         case #selector(undo(_:)):
             item.title = commands.undoTitle ?? "Undo"
             return commands.canUndo
@@ -103,6 +105,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func filesChanged(_ notification: Notification) {
         guard let change = FileCommands.Change(notification) else { return }
+        if change.emptiedTrash {
+            for controller in Array(windows.values) where commands.trash.contains(controller.folder) && !commands.trash.isTrash(controller.folder) { controller.window?.close() }
+        }
         for item in change.relocations {
             let old = item.old.standardizedFileURL.path
             // Saved places go first, so the windows' own are not lost under them.

@@ -316,13 +316,13 @@ public final class FolderTree {
     }
 
     private func rootChanged() {
-        topNodes = update(topNodes, with: root.items, prefix: "", depth: 0, isComplete: root.phase == .loaded)
+        topNodes = update(topNodes, with: root.items, in: root.url, prefix: "", depth: 0, isComplete: root.phase == .loaded)
         notify()
     }
 
     private func contentsChanged(_ node: Node) {
         guard let model = node.model else { return }
-        node.contents = update(node.contents, with: model.items, prefix: node.key + "/", depth: node.depth + 1, isComplete: model.phase == .loaded)
+        node.contents = update(node.contents, with: model.items, in: model.url, prefix: node.key + "/", depth: node.depth + 1, isComplete: model.phase == .loaded)
         switch model.phase {
         case .loaded: node.setNote(nil)
         case .failed(let message, _): node.setNote(.failed(message))
@@ -333,11 +333,17 @@ public final class FolderTree {
         notify()
     }
 
-    private func update(_ old: [Node], with items: [FileItem], prefix: String, depth: Int, isComplete: Bool) -> [Node] {
+    private func update(_ old: [Node], with items: [FileItem], in folder: URL, prefix: String, depth: Int, isComplete: Bool) -> [Node] {
         var known = Dictionary(old.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        let isTrash = loader.trash.isTrash(folder), folderPath = folder.standardizedFileURL.path
         let new = items.map { item in
             // The startup disk's path has no name in it.
-            let key = prefix + (item.url.path == "/" ? item.name : item.url.lastPathComponent)
+            var key = prefix + (item.url.path == "/" ? item.name : item.url.lastPathComponent)
+            // Another disk may have the same name in the Trash. No name contains ":".
+            if isTrash {
+                let parent = item.url.deletingLastPathComponent().standardizedFileURL.path
+                if parent != folderPath { key += parent.replacingOccurrences(of: "/", with: ":") }
+            }
             guard let node = known.removeValue(forKey: key) else { return Node(key: key, depth: depth, item: item) }
             node.item = item
             if !node.isExpandable { close(node) }

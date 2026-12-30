@@ -3,7 +3,9 @@
 Status: **approved by Geoff 2026-12-29.** Stage 1 and the Mac OS 9 look are done.
 **Stage 1b, folder expansion and the list view's look, is done; Geoff
 tried it on 2026-12-30.** See [list-view.md](list-view.md).
-**Stage 2 is under way: see [stage-2.md](stage-2.md).** 2a to 2d are built (engine, commands, copy/paste, drag and drop, labels, Quick Look, Get Info, Open With) and tried by Geoff. Next is 2e, the Trash window.
+**Stage 2, managing files, is done; Geoff tried it all on 2026-12-30.** See
+[stage-2.md](stage-2.md). Next is Stage 3, disks and network shares, which needs a
+brief of its own first.
 Written 2026-12-29.
 
 ## What this is and why

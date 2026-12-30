@@ -7,6 +7,7 @@ final class DropHandler {
     static let types: [NSPasteboard.PasteboardType] = [.fileURL] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
 
     let folder: URL
+    private let trash: TrashPlace
     var canReceive: () -> Bool = { true }
     /// Shows where things would go. The item is nil for the window's own folder.
     var onTarget: ((_ folder: URL?, _ item: FileItem?) -> Void)?
@@ -26,7 +27,10 @@ final class DropHandler {
     private var hovered: URL?
     private var spring: Task<Void, Never>?
 
-    init(folder: URL) { self.folder = folder }
+    init(folder: URL, trash: TrashPlace) {
+        self.folder = folder
+        self.trash = trash
+    }
 
     func entered(_ info: any NSDraggingInfo, over item: FileItem?, in view: NSView) -> NSDragOperation {
         onEnter?()
@@ -72,6 +76,9 @@ final class DropHandler {
         }
         let mask = info.draggingSourceOperationMask, target = Self.holder(item)?.url ?? folder
         guard canReceive() || item?.isVolume == true else { return ([], target, nil) }
+        let isTrash = trash.contains(target)
+        // What is already in the Trash has nowhere to go there, and what has not arrived has no need to.
+        if isTrash, urls.isEmpty || urls.contains(where: trash.contains) { return ([], target, nil) }
         if urls.isEmpty {
             let offered = [NSDragOperation.copy, .generic, .move].first(where: mask.contains)
             return (promises.isEmpty || FolderPath.isComputer(target) ? [] : offered ?? [], target, nil)
@@ -79,7 +86,7 @@ final class DropHandler {
         // Holding Command leaves only "generic". Otherwise it is no promise that
         // the app the file comes from can do without it.
         let canMove = mask.contains(.move) || mask.isSuperset(of: .generic) && !mask.contains(.copy)
-        guard let action = DropRule.action(for: urls, into: target, canCopy: mask.contains(.copy), canMove: canMove, disks: disks) else { return ([], target, nil) }
+        guard let action = DropRule.action(for: urls, into: target, canCopy: mask.contains(.copy) && !isTrash, canMove: canMove, disks: disks) else { return ([], target, nil) }
         return (action == .copy ? .copy : mask.contains(.move) ? .move : .generic, target, action)
     }
 

@@ -48,6 +48,7 @@ enum MainMenu {
             item("Duplicate", #selector(Folder.duplicateSelection(_:)), "d"),
             item("Make Alias", #selector(Folder.makeAlias(_:)), "a", [.command, .control]), .separator(),
             item("Move to Trash", #selector(Folder.moveToTrash(_:)), "\u{8}"),
+            item("Empty Trash…", #selector(AppDelegate.emptyTrash(_:)), "\u{8}", [.command, .shift]),
         ])
         // Cut is for text only. Move Here does the same for files, more safely.
         _ = menu("Edit", [
@@ -76,7 +77,8 @@ enum MainMenu {
             place("Computer", FolderPath.computer, "c"), place("Home", home, "h"),
             place("Applications", URL(fileURLWithPath: "/Applications"), "a"),
             place("Desktop", home.appending(path: "Desktop"), "d"), place("Documents", home.appending(path: "Documents"), "o"),
-            item("Downloads", #selector(AppDelegate.goToPlace(_:)), "l", [.command, .option], home.appending(path: "Downloads")), .separator(),
+            item("Downloads", #selector(AppDelegate.goToPlace(_:)), "l", [.command, .option], home.appending(path: "Downloads")),
+            place("Trash", TrashPlace.system.folder, ""), .separator(),
             item("Go to Folder…", #selector(AppDelegate.goToFolder(_:)), "g", [.command, .shift]),
         ])
         NSApp.windowsMenu = menu("Window", [

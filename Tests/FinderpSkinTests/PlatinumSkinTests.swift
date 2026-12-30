@@ -216,6 +216,13 @@ import Testing
         #expect(c.rep.colorAt(x: 12, y: 18)!.alphaComponent == 1)
         #expect(c.rep.colorAt(x: 0, y: 0)!.alphaComponent == 0)
     }
+    @Test(arguments: [16, 32]) func trashIconIsATallCan(size: Int) {
+        let c = Canvas(CGSize(width: size, height: size), scale: 1) { skin.drawTrashIcon(in: CGRect(x: 0, y: 0, width: size, height: size)) }
+        func alpha(_ x: Int, _ y: Int) -> CGFloat { c.rep.colorAt(x: x, y: y)!.alphaComponent }
+        #expect(alpha(size / 2, size / 2) == 1)
+        for corner in [0, size - 1] { #expect(alpha(corner, size - 1) == 0 && alpha(corner, 0) == 0 && alpha(corner, size / 2) == 0) }
+        #expect(alpha(size / 2, size - size / 16 - 1) == 1)
+    }
     // MARK: Lists
 
     /// The first and last black pixel across a drawing, below its top line.

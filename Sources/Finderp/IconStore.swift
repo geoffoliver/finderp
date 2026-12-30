@@ -52,10 +52,10 @@ final class IconStore {
     }
 
     /// The small icon for a title bar or path menu.
-    func titleIcon(for folder: URL, skin: any Skin) -> NSImage {
+    func titleIcon(for folder: URL, skin: any Skin, isTrash: Bool = false) -> NSImage {
         let isComputer = FolderPath.isComputer(folder), isDisk = FolderPath.isDisk(folder)
         return NSImage(size: CGSize(width: 16, height: 16), flipped: true) { rect in
-            MainActor.assumeIsolated { isComputer ? skin.drawComputerIcon(in: rect) : isDisk ? skin.drawDiskIcon(in: rect) : skin.drawFolderIcon(in: rect) }
+            MainActor.assumeIsolated { isTrash ? skin.drawTrashIcon(in: rect) : isComputer ? skin.drawComputerIcon(in: rect) : isDisk ? skin.drawDiskIcon(in: rect) : skin.drawFolderIcon(in: rect) }
             return true
         }
     }

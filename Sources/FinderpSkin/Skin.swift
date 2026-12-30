@@ -62,6 +62,7 @@ public protocol Skin: AnyObject {
     func drawOpenFolderIcon(in rect: CGRect)
     func drawDiskIcon(in rect: CGRect)
     func drawComputerIcon(in rect: CGRect)
+    func drawTrashIcon(in rect: CGRect)
     /// Drawn over an icon of the same size to mark an alias.
     func drawAliasBadge(in rect: CGRect)
 }

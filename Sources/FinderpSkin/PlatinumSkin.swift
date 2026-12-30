@@ -367,6 +367,25 @@ public final class PlatinumSkin: Skin {
         }
     }
 
+    /// A ridged can with a lid, in blocks one point wide in a 16 point icon.
+    public func drawTrashIcon(in rect: CGRect) {
+        icon(in: rect) { _ in
+            @MainActor func block(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: NSColor) { fill(CGRect(x: x * 2, y: y * 2, width: w * 2, height: h * 2), color) }
+            // The handle, the lid, then the can.
+            block(6, 0, 4, 1, outline)
+            block(6, 1, 1, 1, outline)
+            block(9, 1, 1, 1, outline)
+            block(2, 2, 12, 3, outline)
+            block(3, 3, 10, 1, inactiveFace)
+            block(3, 3, 4, 1, light)
+            block(3, 5, 10, 11, outline)
+            block(4, 5, 8, 10, inactiveFace)
+            block(4, 5, 1, 10, light)
+            block(11, 5, 1, 10, shade)
+            for x in [6, 9] as [CGFloat] { block(x, 6, 1, 8, shade) }
+        }
+    }
+
     public func drawAliasBadge(in rect: CGRect) {
         icon(in: rect) { path in
             // A small arrow pointing up and to the right.

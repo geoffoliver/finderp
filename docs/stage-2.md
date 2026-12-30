@@ -3,9 +3,8 @@
 Expands Stage 2 of [plan.md](plan.md), which stays the authority on behaviour.
 Stage 2 is approved. Tests are written before the code they cover.
 
-**Status: 2a and 2b are done, tested and tried by hand (2026-12-30). So is
-2c, and 2d apart from its new Get Info: see [Tried by hand](#tried-by-hand-2d). Next
-is 2e.**
+**Status: Stage 2 is done. All of it, 2a to 2e, is built, tested and tried by hand
+(2026-12-30).**
 
 ## Pieces
 
@@ -170,8 +169,43 @@ Choices made in 2d, easy to change:
 ## Tried by hand (2d)
 
 Geoff tried 2d on 2026-12-30, and it all worked. Get Info was then changed from a
-window of ours to Apple's; the service was tried on files, folders, a link and a
-disk, but not yet from Finderp's own menu.
+window of ours to Apple's, and Geoff confirmed that it works in the app.
+
+## How the Trash works (2e)
+
+Geoff chose both of these on 2026-12-30: the window is Finderp's own, and Apple's
+Finder does the emptying.
+
+- `TrashPlace` says where the Trash is. Its window (Go > Trash) shows the Trash of
+  every local disk as one. A disk whose Trash cannot be read is left out.
+- Reading it needs Full Disk Access. Without it the window explains, with a button
+  to the right settings, and Empty Trash still works.
+- Empty Trash asks first, with the number of items, then sends Finder its "empty"
+  command (`TrashEmptier`). macOS asks once whether Finderp may control Finder.
+- `FileCommands` cannot empty anything unless it is given `TrashEmptier.finder`,
+  and only `FileCommands.shared` is. So no test can empty the real Trash.
+- It is off while files are being changed, and Undo is off while it runs. After it,
+  undos that needed something from the Trash are forgotten.
+- Dropping on the Trash window, or a folder in it, is Move to Trash, with Undo.
+- Two disks can have items of one name in the Trash, so `FolderTree` tells those
+  apart by the folder they are in.
+
+Choices made in 2e, easy to change:
+
+- Items in the Trash can be opened, looked at, copied and dragged out. Renaming,
+  labels, Duplicate, New Folder and Paste are off there.
+- There is no Put Back, because Finder does not offer it to other apps.
+- Servers' Trash is not shown or counted, because a lost server would hold up the
+  window. If only a server has something in its Trash, Finderp says it is empty.
+- Other disks' Trash is read again when the window comes forward or Finderp changes
+  something, not watched.
+
+## Tried by hand (2e)
+
+Geoff tried these on 2026-12-30, and all worked: the Full Disk Access instructions,
+dragging in and out of the Trash window with Undo, and emptying the real Trash.
+macOS asked for permission to control Finder, and then the Trash was emptied.
+Geoff mentioned no second question from Finder.
 
 ## Hidden files
 
@@ -205,7 +239,7 @@ long names and near window edges. Clicking a name to rename was added afterwards
 
 ## Checking
 
-`scripts/test.sh` runs everything (283 tests, about 20 seconds). It builds once,
+`scripts/test.sh` runs everything (308 tests, about 20 seconds). It builds once,
 then runs separate parts at the same time. A new file with many window tests can
 be added to its list; until then its tests run in "rest". The engine's
 tests touch only their own temporary folders and small disk images, which they
@@ -213,6 +247,9 @@ mount inside those folders. On 2026-12-30, six safety rules were broken on purpo
 in scratch copies (never overwrite, unchanged original, disks inside folders,
 putting back a replaced item, removing partial copies, replacing an enclosing
 folder). A test caught each one. The same was done
-for eight rules in 2c, and five about labels in 2d.
+for eight rules in 2c, five about labels in 2d, and 17 about the Trash in 2e.
+
+Tests must name their own pasteboards (`newPasteboard`). AppKit's
+`withUniqueName` can give two test processes the same one.
 
 Not tested: real servers (Stage 3), and disks formatted for Windows.

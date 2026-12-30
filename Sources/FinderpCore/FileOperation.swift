@@ -54,6 +54,9 @@ public struct UndoRecord: Sendable, Equatable {
         public let new: URL?
     }
 
+    /// Whether undoing takes something back out of the Trash.
+    public var needsTrash: Bool { steps.contains { if case .restore = $0 { true } else { false } } }
+
     /// Items that are no longer where they were.
     public var relocations: [Relocation] {
         steps.compactMap { step in

@@ -48,7 +48,7 @@ part() {
 }
 # Source files with many window tests. Every file not named here runs in
 # "rest", so a new one cannot be missed.
-windows="FileCommandTests FolderWindowTests TransferTests FileJobTests LookingTests"
+windows="FileCommandTests FolderWindowTests TransferTests FileJobTests LookingTests TrashWindowTests"
 skips="--skip FinderpCoreTests"
 part core --filter FinderpCoreTests
 for file in $windows; do

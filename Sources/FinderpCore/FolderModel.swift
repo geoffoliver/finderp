@@ -97,7 +97,7 @@ public final class FolderModel {
                 self?.finish(gathered, phase: .loaded)
             } catch {
                 if Task.isCancelled { return }
-                self?.finish([], phase: Self.failure(error, folder: url))
+                self?.finish([], phase: Self.failure(error, folder: url, isTrash: loader.trash.isTrash(url)))
             }
         }
     }
@@ -139,15 +139,15 @@ public final class FolderModel {
         }
     }
 
-    private static func failure(_ error: any Error, folder: URL) -> Phase {
+    private static func failure(_ error: any Error, folder: URL, isTrash: Bool) -> Phase {
         let e = error as NSError
-        let name = folder.lastPathComponent.replacingOccurrences(of: ":", with: "/")
+        let name = isTrash ? "Trash" : "folder “\(folder.lastPathComponent.replacingOccurrences(of: ":", with: "/"))”"
         let posix = (e.userInfo[NSUnderlyingErrorKey] as? NSError)?.code
         if e.domain == NSCocoaErrorDomain && [NSFileReadNoSuchFileError, NSFileNoSuchFileError].contains(e.code) || posix == Int(ENOENT) {
-            return .failed(message: "The folder “\(name)” can’t be found. It may have been moved, renamed or deleted.", isPermission: false)
+            return .failed(message: "The \(name) can’t be found. It may have been moved, renamed or deleted.", isPermission: false)
         }
         let denied = e.domain == NSCocoaErrorDomain && e.code == NSFileReadNoPermissionError
             || posix == Int(EPERM) || posix == Int(EACCES)
-        return .failed(message: denied ? "You don’t have permission to open the folder “\(name)”." : e.localizedDescription, isPermission: denied)
+        return .failed(message: denied ? "You don’t have permission to open the \(name)." : e.localizedDescription, isPermission: denied)
     }
 }

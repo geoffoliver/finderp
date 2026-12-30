@@ -13,10 +13,13 @@ final class FileCommands {
         /// Paths of folders that need reading again.
         let folders: Set<String>
         let relocations: [UndoRecord.Relocation]
+        /// Whatever was in the Trash is gone for good.
+        let emptiedTrash: Bool
 
-        init(folders: Set<String>, relocations: [UndoRecord.Relocation]) {
+        init(folders: Set<String>, relocations: [UndoRecord.Relocation], emptiedTrash: Bool = false) {
             self.folders = folders
             self.relocations = relocations
+            self.emptiedTrash = emptiedTrash
         }
         init?(_ notification: Notification) {
             guard let change = notification.userInfo?["change"] as? Change else { return nil }
@@ -24,7 +27,7 @@ final class FileCommands {
         }
     }
 
-    static let shared = FileCommands(queue: FileOperationQueue())
+    static let shared = FileCommands(queue: FileOperationQueue(), emptier: .finder)
 
     /// Replaced in tests, where nobody can answer.
     var tell: @MainActor (_ message: String, _ info: String) -> Void = FileCommands.showAlert
@@ -38,14 +41,21 @@ final class FileCommands {
     /// Called when a job is first shown, makes progress, or ends.
     var onJobsChange: (() -> Void)?
 
+    let trash: TrashPlace
     private let queue: FileOperationQueue
+    private let emptier: TrashEmptier
+    private var isEmptying = false
     private var jobs: [FileJob] = []
     private var undoable: [UndoRecord] = []
     private var redoable: [UndoRecord] = []
     private var isUndoing = false
     private var finishing: [CheckedContinuation<Void, Never>] = []
 
-    init(queue: FileOperationQueue) { self.queue = queue }
+    init(queue: FileOperationQueue, trash: TrashPlace = .system, emptier: TrashEmptier = .none) {
+        self.queue = queue
+        self.trash = trash
+        self.emptier = emptier
+    }
 
     var isRunning: Bool { !jobs.isEmpty }
     var shownJobs: [FileJob] { jobs.filter(\.isShown) }
@@ -88,7 +98,7 @@ final class FileCommands {
     var redoTitle: String? { redoable.last.map { "Redo " + $0.action.title } }
     // An operation too short to be shown could finish at any moment, and so be
     // what Undo means. A long one can be stopped instead, and does not count.
-    private var isSettled: Bool { !isUndoing && jobs.allSatisfy(\.isShown) }
+    private var isSettled: Bool { !isUndoing && !isEmptying && jobs.allSatisfy(\.isShown) }
     var canUndo: Bool { isSettled && !undoable.isEmpty }
     var canRedo: Bool { isSettled && !redoable.isEmpty }
 
@@ -113,6 +123,43 @@ final class FileCommands {
         if let reverse = result.undo { undoable.append(reverse) }
         explain(result, .undo(record))
         return result
+    }
+
+    // MARK: The Trash
+
+    /// Off during other operations, because replacing and undoing keep things in the Trash.
+    var canEmptyTrash: Bool { !isRunning && !isEmptying }
+
+    /// Asks, then has Finder empty the Trash of every disk.
+    func emptyTrash() async {
+        guard canEmptyTrash else { return NSSound.beep() }
+        isEmptying = true
+        defer { isEmptying = false }
+        // Without permission, or if a disk is slow to wake, the number is left out.
+        let count = await first(within: .seconds(2)) { [trash] in await trash.count() }
+        if count == 0 { return tell("The Trash is already empty.", "") }
+        let what = switch count {
+        case nil: "Everything in the Trash"
+        case 1: "The item in the Trash"
+        case let count?: "The \(count.formatted()) items in the Trash"
+        }
+        guard confirm("\(what) will be deleted permanently.", "You can’t undo this.", "Empty Trash") else { return }
+        // Something may have begun while the question was open.
+        guard !isRunning else { return tell("The Trash was not emptied.", "Finderp is still working on files. Try again when it has finished.") }
+        var failure: EmptyTrashError?
+        do { try await emptier.empty() } catch { failure = error as? EmptyTrashError ?? .failed(error.localizedDescription) }
+        switch failure {
+        case .notAllowed:
+            return tell("Finderp isn’t allowed to ask Finder to empty the Trash.", "In System Settings, under Privacy & Security, choose Automation and turn on Finder for Finderp.")
+        case .cancelled: return
+        case .failed(let reason): tell("Finder could not empty the Trash.", reason)
+        case nil: break
+        }
+        // Undoing these would find nothing to put back.
+        undoable.removeAll(where: \.needsTrash)
+        redoable.removeAll(where: \.needsTrash)
+        let change = Change(folders: [trash.folder.standardizedFileURL.path], relocations: [], emptiedTrash: failure == nil)
+        NotificationCenter.default.post(name: .filesDidChange, object: self, userInfo: ["change": change])
     }
 
     // MARK: Running

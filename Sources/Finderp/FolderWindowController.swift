@@ -39,21 +39,22 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     init(folder: URL, state: FolderViewState, look: SkinAppearance, preferences: Preferences, commands: FileCommands = .shared) {
         self.folder = folder
-        drop = DropHandler(folder: folder)
+        drop = DropHandler(folder: folder, trash: commands.trash)
         self.commands = commands
         self.look = look
         self.preferences = preferences
         viewMode = state.viewMode
         columnWidths = state.columnWidths
         savedExpansion = state.expandedFolders ?? []
-        tree = FolderTree(root: FolderModel(url: folder, sortOrder: state.sort), expanded: savedExpansion)
+        let loader = DirectoryLoader(trash: commands.trash)
+        tree = FolderTree(root: FolderModel(url: folder, sortOrder: state.sort, loader: loader), expanded: savedExpansion, loader: loader)
         tree.showsExpanded = state.viewMode == .list
         content = Self.makeContent(state.viewMode, look: look, preferences: preferences, sort: state.sort, widths: state.columnWidths)
         container = FolderContainerView(look: look)
         let window = ClassicWindow(frame: state.frame, content: container, appearance: look)
         super.init(window: window)
-        window.title = folder.displayName
-        window.titleIcon = IconStore.shared.titleIcon(for: folder, skin: look.skin)
+        window.title = title(of: folder)
+        window.titleIcon = titleIcon(of: folder)
         window.titleMenu = { [weak self] in self?.pathMenu() ?? NSMenu() }
         window.delegate = self
         window.idealContentSize = { [weak self] in
@@ -106,10 +107,11 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             MainActor.assumeIsolated {
                 guard let self, let change else { return }
                 for item in change.relocations { if let new = item.new { self.tree.relocate(item.old, to: new) } }
-                self.tree.refresh(change.folders)
+                // Other disks' parts of the Trash are not watched.
+                if self.isTrash { self.tree.reload() } else { self.tree.refresh(change.folders) }
             }
         })
-        if FolderPath.isComputer(folder) {
+        if FolderPath.isComputer(folder) || isTrash {
             // A disk's folder can appear a moment before the disk does.
             for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
                 diskObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -135,7 +137,10 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         content.onOpen = { [weak self] in self?.onOpen?($0) }
         content.onSelectionChange = { [weak self] in self?.updatePreview() }
         content.drop = drop
-        content.onTrash = { [weak self] in self?.run(.trash($0)) }
+        content.onTrash = { [weak self] urls in
+            guard let self, !urls.contains(where: commands.trash.contains) else { return }
+            run(.trash(urls))
+        }
         content.contextMenu = { [weak self] in self?.contextMenu(onItems: $0) ?? NSMenu() }
         content.renamer.onRename = { [weak self] in self?.rename($0, to: $1) }
         // The selection may have changed since the click.
@@ -208,15 +213,20 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     func pathMenu() -> NSMenu {
         let menu = NSMenu(), font = look.font(.system).font
         for url in FolderPath.hierarchy(of: folder) {
-            let item = NSMenuItem(title: url.displayName, action: #selector(openFromPath(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: title(of: url), action: #selector(openFromPath(_:)), keyEquivalent: "")
             item.attributedTitle = NSAttributedString(string: item.title, attributes: [.font: font])
-            item.image = IconStore.shared.titleIcon(for: url, skin: look.skin)
+            item.image = titleIcon(of: url)
             item.representedObject = url
             item.target = self
             menu.addItem(item)
         }
         return menu
     }
+
+    private var isTrash: Bool { commands.trash.isTrash(folder) }
+    private var isInTrash: Bool { commands.trash.contains(folder) }
+    private func title(of url: URL) -> String { commands.trash.isTrash(url) ? "Trash" : url.displayName }
+    private func titleIcon(of url: URL) -> NSImage { IconStore.shared.titleIcon(for: url, skin: look.skin, isTrash: commands.trash.isTrash(url)) }
 
     // MARK: Selecting new items
 
@@ -259,11 +269,11 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     /// The selected items, or none if they cannot be changed just now.
     private var changeable: [URL] {
         let items = tree.items(at: content.selectedURLs)
-        return isShaded || content.renamer.url != nil || items.contains(where: \.isVolume) ? [] : items.map(\.url)
+        return isShaded || content.renamer.url != nil || items.contains { $0.isVolume || commands.trash.contains($0.url) } ? [] : items.map(\.url)
     }
 
     private var canReceive: Bool { !isShaded && !FolderPath.isComputer(folder) && model.phase == .loaded }
-    private var canMakeFolder: Bool { canReceive && content.renamer.url == nil }
+    private var canMakeFolder: Bool { canReceive && !isInTrash && content.renamer.url == nil }
     private var canCopy: Bool { !isShaded && content.renamer.url == nil && !content.selectedURLs.isEmpty }
     private var canPaste: Bool { canMakeFolder && commands.pasteboard.hasFiles }
 
@@ -278,6 +288,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func receive(_ urls: [URL], _ action: DropRule.Action, into folder: URL) {
+        if commands.trash.contains(folder) { return run(.trash(urls)) }
         run(action == .copy ? .copy(urls, into: folder) : .move(urls, into: folder))
     }
 
@@ -310,6 +321,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     @objc func duplicateSelection(_ sender: Any?) { change { .duplicate($0) } }
     @objc func makeAlias(_ sender: Any?) { change { .makeAlias($0) } }
     @objc func moveToTrash(_ sender: Any?) { change { .trash($0) } }
+    @objc func emptyTrash(_ sender: Any?) { Task { await commands.emptyTrash() } }
     private func change(_ operation: ([URL]) -> FileOperation) {
         let urls = changeable
         if urls.isEmpty { NSSound.beep() } else { run(operation(urls)) }
@@ -357,6 +369,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             add("Quick Look", #selector(quickLook(_:)), to: menu)
             menu.addItem(.separator())
             add("Copy", #selector(copy(_:)), to: menu)
+            if items.contains(where: { commands.trash.contains($0.url) }) { return menu }
             if items.count == 1 { add("Rename", #selector(renameSelection(_:)), to: menu) }
             add("Duplicate", #selector(duplicateSelection(_:)), to: menu)
             add("Make Alias", #selector(makeAlias(_:)), to: menu)
@@ -364,8 +377,12 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             menu.addItem(.separator())
             add("Move to Trash", #selector(moveToTrash(_:)), to: menu)
         } else {
-            add("New Folder", #selector(newFolder(_:)), to: menu)
-            add("Paste", #selector(paste(_:)), to: menu)
+            if isTrash {
+                add("Empty Trash…", #selector(emptyTrash(_:)), to: menu)
+            } else if !isInTrash {
+                add("New Folder", #selector(newFolder(_:)), to: menu)
+                add("Paste", #selector(paste(_:)), to: menu)
+            }
             let view = NSMenu()
             add("as Icons", #selector(viewAsIcons(_:)), to: view)
             add("as List", #selector(viewAsList(_:)), to: view)
@@ -470,6 +487,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         switch item.action {
         case #selector(openSelection(_:)): return !content.selectedURLs.isEmpty
         case #selector(newFolder(_:)): return canMakeFolder
+        case #selector(emptyTrash(_:)): return commands.canEmptyTrash
         case #selector(copy(_:)): return canCopy
         case #selector(paste(_:)), #selector(moveHere(_:)): return canPaste
         case #selector(getInfo(_:)): return !infoURLs.isEmpty
@@ -493,7 +511,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     func windowDidMove(_ notification: Notification) { stateChanged() }
     func windowDidResize(_ notification: Notification) { stateChanged() }
     func windowDidResignKey(_ notification: Notification) { content.renamer.cancelClick() }
-    func windowDidBecomeKey(_ notification: Notification) { tree.refreshIfRemote() }
+    func windowDidBecomeKey(_ notification: Notification) { if isTrash { tree.reload() } else { tree.refreshIfRemote() } }
     func windowWillClose(_ notification: Notification) {
         content.renamer.end(commit: true)
         tree.stop()

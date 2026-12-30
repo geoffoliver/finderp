@@ -163,12 +163,12 @@ Settings.
 
 ### Reuse from the old project
 
-Port colors, measurements and folder/box drawings for the System 7 skin from
-`CCIApplicationStyles`, `CCITitleBar`, `CCIClassicFolderIcon`, `CCICloseButton`,
-`CCIMaximizeButton` and `CCIScrollbar*`. Credit Ben Szymanski and the
-Apache 2.0 license in the README. Do not port its file
-operations; they pass `file://` strings to shell tools and use a misspelled
-Trash path. Do not bundle artwork or sounds copied from Mac OS.
+Nothing is ported. The System 7 skin is measured from screenshots or from System
+7 running in an emulator, the way Platinum was, and not from the old app's
+colors, measurements or drawings (Geoff, 2026-12-30). Keep the README's credit to
+Ben Szymanski for the idea. The old app's file operations are no model either:
+they pass `file://` strings to shell tools and use a misspelled Trash path. Do
+not bundle artwork or sounds copied from Mac OS.
 
 ## Stages
 
@@ -227,8 +227,7 @@ you left it, and it looks right beside the Mac OS 9 screenshot.
      Duplicate, Make Alias, Label, Move to Trash.
    - Empty space: New Folder, Paste, View, Get Info.
    - No Share or Services.
-   - Not yet discussed: several selected items, and volumes. Propose
-     cut-down versions of the item menu in the Stage 2 brief.
+   - Several items, and disks: also approved; see [stage-2.md](stage-2.md).
 5. Get Info window, Quick Look, progress and conflict windows.
 6. Trash window and Empty Trash with confirmation.
 7. Labels are the Mac's own tags: show them on icons and in lists, set them
@@ -241,7 +240,9 @@ you left it, and it looks right beside the Mac OS 9 screenshot.
 
 1. Eject and free space in the computer window, which already lists disks and
    follows mounting (built with Stage 1b).
-2. Connect to Server, recent servers, Bonjour browsing.
+2. Connect to Server (Cmd-K), recent servers, Bonjour browsing. Geoff is happy
+   with macOS's own dialogs here (2026-12-30): use a plain address window of ours
+   and macOS's sign-in window, which NetFS shows.
 3. Slow and lost connections: loading state, disconnected state, Retry. Test
    with an artificially slow loader, then a real share while disconnecting it.
 
@@ -252,7 +253,8 @@ a clear error, and the rest of the app stays responsive.
 
 1. More settings: skin, icon size, calculated folder sizes, windows per folder, start folder, hidden
    files, extensions, windowshade on double-click.
-2. System 7 skin, switching live.
+2. System 7 skin, switching live. Get screenshots or an emulated System 7 first,
+   and hold the drawing to pixel values read from them, as for Platinum.
 3. Search, using Spotlight where indexed and a cancellable name search elsewhere.
 4. Small icon view, icon arrangement, Clean Up.
 

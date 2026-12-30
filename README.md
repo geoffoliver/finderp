@@ -11,6 +11,5 @@ installed on your Mac, chosen in Settings.
 
 ## Credits
 
-Inspired by [Classic Mac Finder](https://classicmacfinder.com) by Ben Szymanski,
-licensed under the Apache License 2.0. The planned System 7 skin will take
-colours, measurements and drawings from it.
+Inspired by [Classic Mac Finder](https://classicmacfinder.com) by Ben Szymanski.
+None of its code or artwork is used.

@@ -18,16 +18,37 @@ Each ends with a working app and is a good place to clear.
 | 2d | Open With, Quick Look, Get Info, labels | The same |
 | 2e | Trash window and Empty Trash | Tests with a pretend Trash, then by hand |
 
-## Right-click menus: waiting for Geoff
+## Right-click menus
 
-The menus for one item and for empty space are approved (see plan.md). Proposed
-for the two that are not:
+All approved by Geoff, 2026-12-30. One item and empty space are in plan.md. Also:
 
 - **Several items:** the item menu without Rename.
 - **A disk:** Open, Get Info. Eject joins it in Stage 3. No Rename, Duplicate or
   Trash.
 
 A command appears in the menus only once it works.
+
+## Keyboard shortcuts
+
+Geoff wants them (2026-12-30). They are the ones today's Finder uses, not Mac OS
+9's, and each arrives with its command and shows beside it in the menu bar.
+
+| Piece | Shortcuts |
+|---|---|
+| 2b | Shift-Cmd-N New Folder, Return Rename, Cmd-D Duplicate, Ctrl-Cmd-A Make Alias, Cmd-Delete Move to Trash, Cmd-Z Undo, Shift-Cmd-Z Redo, Shift-Cmd-G Go to Folder |
+| 2c | Cmd-C Copy, Cmd-V Paste, Option-Cmd-V Move Here |
+| 2d | Cmd-I Get Info, Space and Cmd-Y Quick Look |
+| 2e | Shift-Cmd-Delete Empty Trash |
+| Stage 3 | Cmd-E Eject, Cmd-K Connect to Server |
+| Stage 4 | Cmd-F Find |
+
+Go to Folder (Geoff, 2026-12-30) is in the Go menu. It asks for a path, accepts
+"~", and opens that folder. If the path is a file, it opens the enclosing folder
+with the file selected. If nothing is there, it says so and keeps what was typed.
+The path is checked off the main thread, because it could be on a server.
+
+While a name is being edited, Cmd-Z, Cmd-C, Cmd-V, Cmd-Delete, Return and Space
+belong to the text, not the files. Test this in 2b.
 
 ## How the engine works
 

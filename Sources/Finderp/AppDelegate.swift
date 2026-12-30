@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         super.init()
         springs.close = { [weak self] in self?.windows[$0]?.window?.close() }
         NotificationCenter.default.addObserver(self, selector: #selector(filesChanged(_:)), name: .filesDidChange, object: commands)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(diskGone(_:)), name: NSWorkspace.didUnmountNotification, object: nil)
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) { NSApp.mainMenu = MainMenu.build() }
@@ -117,6 +118,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 follow(controller, id: id, to: URL(fileURLWithPath: new.standardizedFileURL.path + id.dropFirst(old.count), isDirectory: true), after: saved)
             }
         }
+    }
+
+    /// Closes the windows of a disk that was ejected or taken away.
+    @objc private func diskGone(_ notification: Notification) {
+        guard let disk = (notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL)?.standardizedFileURL.path, disk != "/" else { return }
+        for (id, controller) in windows where id == disk || id.hasPrefix(disk + "/") { controller.window?.close() }
     }
 
     /// Replaces a window with one for the folder's new place, looking the same.

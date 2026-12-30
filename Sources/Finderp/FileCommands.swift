@@ -27,7 +27,7 @@ final class FileCommands {
         }
     }
 
-    static let shared = FileCommands(queue: FileOperationQueue(), emptier: .finder)
+    static let shared = FileCommands(queue: FileOperationQueue(), emptier: .finder, ejector: .system)
 
     /// Replaced in tests, where nobody can answer.
     var tell: @MainActor (_ message: String, _ info: String) -> Void = FileCommands.showAlert
@@ -44,17 +44,21 @@ final class FileCommands {
     let trash: TrashPlace
     private let queue: FileOperationQueue
     private let emptier: TrashEmptier
+    private let ejector: DiskEjector
     private var isEmptying = false
+    /// Paths of disks being ejected.
+    private var ejecting: Set<String> = []
     private var jobs: [FileJob] = []
     private var undoable: [UndoRecord] = []
     private var redoable: [UndoRecord] = []
     private var isUndoing = false
     private var finishing: [CheckedContinuation<Void, Never>] = []
 
-    init(queue: FileOperationQueue, trash: TrashPlace = .system, emptier: TrashEmptier = .none) {
+    init(queue: FileOperationQueue, trash: TrashPlace = .system, emptier: TrashEmptier = .none, ejector: DiskEjector = .none) {
         self.queue = queue
         self.trash = trash
         self.emptier = emptier
+        self.ejector = ejector
     }
 
     var isRunning: Bool { !jobs.isEmpty }
@@ -160,6 +164,41 @@ final class FileCommands {
         redoable.removeAll(where: \.needsTrash)
         let change = Change(folders: [trash.folder.standardizedFileURL.path], relocations: [], emptiedTrash: failure == nil)
         NotificationCenter.default.post(name: .filesDidChange, object: self, userInfo: ["change": change])
+    }
+
+    // MARK: Ejecting
+
+    /// Ejects each disk, after asking if others would go with it.
+    func eject(_ disks: [URL]) async {
+        var gone: Set<String> = []
+        for disk in disks {
+            let path = disk.standardizedFileURL.path, name = "“\(disk.displayName)”"
+            guard !gone.contains(path), ejecting.insert(path).inserted else { continue }
+            defer { ejecting.remove(path) }
+            let others = await ejector.neighbours(disk)
+            let mounted = MountedDisks.current()
+            if ([disk] + others).contains(where: { disk in jobs.contains { $0.operation.uses(disk, mounted) } }) {
+                tell("\(name) is in use, so it was not ejected.", "Finderp is still working on files there. Try again when it has finished.")
+                continue
+            }
+            let unexpected = others.filter { other in !disks.contains { $0.standardizedFileURL.path == other.standardizedFileURL.path } }
+            if !unexpected.isEmpty {
+                let names = ListFormatter.localizedString(byJoining: unexpected.map { "“\($0.displayName)”" })
+                guard confirm("Ejecting \(name) also ejects \(names).", "They are parts of the same disk.", "Eject All") else { continue }
+            }
+            do {
+                try await ejector.eject(disk)
+                gone.formUnion(others.map(\.standardizedFileURL.path))
+            } catch {
+                switch error as? EjectError {
+                case .inUse(let app?): tell("\(name) is in use, so it was not ejected.", "“\(app)” is using it. Quit it or close its files, then try again.")
+                case .inUse(nil): tell("\(name) is in use, so it was not ejected.", "Close any files that are open on it, then try again.")
+                case .startupDisk: tell("\(name) can’t be ejected.", "The Mac is running from it.")
+                case .failed(let reason): tell("\(name) could not be ejected.", reason)
+                case nil: tell("\(name) could not be ejected.", error.localizedDescription)
+                }
+            }
+        }
     }
 
     // MARK: Running

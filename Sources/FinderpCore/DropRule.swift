@@ -4,19 +4,31 @@ import Foundation
 public struct MountedDisks: Sendable {
     private let points: Set<String>
 
-    init(points: [String]) { self.points = Set(points) }
+    init(points: [String]) {
+        // Foundation leaves "/private" out of paths, and the system's list does not.
+        self.points = Set(points).union(points.lazy.filter { $0.hasPrefix("/private/") }.map { String($0.dropFirst("/private".count)) })
+    }
 
     public static func current() -> MountedDisks {
-        let list = list()
+        let list = mounts()
         return MountedDisks(points: list.isEmpty ? ["/"] : list.map(\.path))
     }
 
     /// Disks other than the startup disk that are not servers, and that macOS shows.
     static func localDisks() -> [String] {
-        list().filter { $0.flags & UInt32(MNT_LOCAL) != 0 && $0.flags & UInt32(MNT_DONTBROWSE) == 0 && $0.path.hasPrefix("/Volumes/") }.map(\.path)
+        mounts().filter { $0.isLocal && $0.isShown && $0.path.hasPrefix("/Volumes/") }.map(\.path)
     }
 
-    private static func list() -> [(path: String, flags: UInt32)] {
+    struct Mount: Equatable {
+        let path: String
+        /// A device such as "/dev/disk7s1", or a server's address.
+        let source: String
+        let isLocal: Bool
+        /// False for disks macOS keeps to itself.
+        let isShown: Bool
+    }
+
+    static func mounts() -> [Mount] {
         let count = getfsstat(nil, 0, MNT_NOWAIT)
         guard count > 0 else { return [] }
         // Room for a few that appear meanwhile.
@@ -25,12 +37,14 @@ public struct MountedDisks: Sendable {
             filled = Int(max(0, getfsstat(buffer.baseAddress, Int32(room * MemoryLayout<statfs>.stride), MNT_NOWAIT)))
         }
         return list.map { entry in
-            (withUnsafeBytes(of: entry.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }, entry.f_flags)
+            func text<T>(_ field: T) -> String { withUnsafeBytes(of: field) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) } }
+            return Mount(path: text(entry.f_mntonname), source: text(entry.f_mntfromname),
+                         isLocal: entry.f_flags & UInt32(MNT_LOCAL) != 0, isShown: entry.f_flags & UInt32(MNT_DONTBROWSE) == 0)
         }
     }
 
     /// Where the disk is mounted. The startup disk's two halves count as one.
-    func disk(holding path: String) -> String {
+    public func disk(holding path: String) -> String {
         var path = path
         while path != "/", !path.isEmpty {
             if points.contains(path) { return path == "/System/Volumes/Data" ? "/" : path }

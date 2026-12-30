@@ -48,9 +48,16 @@ part() {
 }
 # Source files with many window tests. Every file not named here runs in
 # "rest", so a new one cannot be missed.
-windows="FileCommandTests FolderWindowTests TransferTests FileJobTests LookingTests TrashWindowTests"
-skips="--skip FinderpCoreTests"
-part core --filter FinderpCoreTests
+windows="FileCommandTests FolderWindowTests TransferTests FileJobTests LookingTests TrashWindowTests EjectTests"
+# Making disk images holds up other tests in the same process.
+disks="FileOperationDiskTests DiskEjectorTests"
+skips="--skip FinderpCoreTests" core=""
+for file in $disks; do
+    part "$file" --filter "/$file.swift:"
+    core="$core --skip /$file.swift:"
+done
+# shellcheck disable=SC2086
+part core --filter FinderpCoreTests $core
 for file in $windows; do
     part "$file" --filter "/$file.swift:"
     skips="$skips --skip /$file.swift:"
@@ -60,7 +67,7 @@ part rest $skips
 wait
 
 failed=0 total=0
-for name in core $windows rest; do
+for name in core $disks $windows rest; do
     code=$(cat "$logs/$name.status" 2>/dev/null || echo 1)
     report "$logs/$name" "$code" || failed=1
     count=$(grep -oE 'Test run with [0-9]+' "$logs/$name" | awk '{ n += $4 } END { print n + 0 }')

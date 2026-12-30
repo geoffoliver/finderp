@@ -21,14 +21,20 @@ public struct FileItem: Sendable, Hashable, Identifiable {
     public let tags: [String]
     /// macOS's number for the label colour to show, or 0 for none.
     public let labelColor: Int
+    /// How much a disk can hold. How much is free is slow to find out, so it is
+    /// asked separately.
+    public let capacity: Int64?
 
     public var id: URL { url }
     public var isPackage: Bool { kind == .package || kind == .application }
+    public var isEjectable: Bool { isVolume && url.standardizedFileURL.path != "/" }
+    /// A file's size, or how much a disk holds.
+    public var sizeToShow: Int64? { size ?? capacity }
 
     public init(
         url: URL, name: String, kind: ItemKind, kindDescription: String, size: Int64? = nil,
         created: Date? = nil, modified: Date? = nil, isAlias: Bool = false, isHidden: Bool = false,
-        isVolume: Bool = false, tags: [String] = [], labelColor: Int = 0
+        isVolume: Bool = false, tags: [String] = [], labelColor: Int = 0, capacity: Int64? = nil
     ) {
         self.url = url
         self.name = name
@@ -42,6 +48,7 @@ public struct FileItem: Sendable, Hashable, Identifiable {
         self.isVolume = isVolume
         self.tags = tags
         self.labelColor = labelColor
+        self.capacity = capacity
     }
 
     static let resourceKeys: [URLResourceKey] = [
@@ -68,6 +75,7 @@ public struct FileItem: Sendable, Hashable, Identifiable {
             size: isDirectory ? nil : v.fileSize.map(Int64.init),
             created: v.creationDate, modified: v.contentModificationDate,
             isAlias: v.isAliasFile ?? false, isHidden: v.isHidden ?? false, isVolume: v.isVolume ?? false, tags: state?.tags.map(\.name) ?? [],
-            labelColor: state?.color ?? 0)
+            labelColor: state?.color ?? 0, 
+            capacity: v.isVolume == true ? (try? url.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity).map(Int64.init) : nil)
     }
 }

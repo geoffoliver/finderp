@@ -32,6 +32,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     private var columnWidths: [String: Double]?
     private var savedExpansion: [String]
     private var awaited: Awaited?
+    /// The disk whose space the strip shows.
+    private var measured: URL?
     private var observers: [any NSObjectProtocol] = []
     private var diskObservers: [any NSObjectProtocol] = []
 
@@ -109,6 +111,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
                 for item in change.relocations { if let new = item.new { self.tree.relocate(item.old, to: new) } }
                 // Other disks' parts of the Trash are not watched.
                 if self.isTrash { self.tree.reload() } else { self.tree.refresh(change.folders) }
+                self.showSpace()
             }
         })
         if FolderPath.isComputer(folder) || isTrash {
@@ -135,11 +138,11 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     private func install(_ content: any FolderContent) {
         content.onOpen = { [weak self] in self?.onOpen?($0) }
-        content.onSelectionChange = { [weak self] in self?.updatePreview() }
+        content.onSelectionChange = { [weak self] in self?.selectionChanged() }
         content.drop = drop
         content.onTrash = { [weak self] urls in
             guard let self, !urls.contains(where: commands.trash.contains) else { return }
-            run(.trash(urls))
+            discard(urls)
         }
         content.contextMenu = { [weak self] in self?.contextMenu(onItems: $0) ?? NSMenu() }
         content.renamer.onRename = { [weak self] in self?.rename($0, to: $1) }
@@ -163,13 +166,31 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         let selection = content.selectedURLs
         content.show(tree)
         showAwaited(selectionBefore: selection)
-        updatePreview()
+        selectionChanged()
         if tree.expandedFolders != savedExpansion { stateChanged() }
         container.availableBytes = model.availableBytes
         switch model.phase {
         case .loading where model.items.isEmpty: container.status = .loading
         case .failed(let message, let isPermission): container.status = .failed(message, isPermission: isPermission)
         default: container.status = .items(tree.visibleNodes.count { $0.item != nil })
+        }
+    }
+
+    private func selectionChanged() {
+        updatePreview()
+        showSpace()
+    }
+
+    /// Says how full the selected disk is, if there is one.
+    private func showSpace() {
+        let items = tree.items(at: content.selectedURLs), disk = items.count == 1 && items[0].isVolume ? items[0] : nil
+        if disk?.url != measured { container.diskNote = nil }
+        measured = disk?.url
+        guard let disk else { return }
+        Task { [weak self] in
+            let free = await DirectoryLoader.availableBytes(at: disk.url)
+            // Something else may have been selected meanwhile.
+            if let self, measured == disk.url { container.diskNote = free.map(disk.spaceNote) }
         }
     }
 
@@ -183,7 +204,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         install(content)
         content.show(tree)
         content.selectedURLs = selection
-        updatePreview()
+        selectionChanged()
         stateChanged()
     }
 
@@ -288,8 +309,15 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func receive(_ urls: [URL], _ action: DropRule.Action, into folder: URL) {
-        if commands.trash.contains(folder) { return run(.trash(urls)) }
+        if commands.trash.contains(folder) { return discard(urls) }
         run(action == .copy ? .copy(urls, into: folder) : .move(urls, into: folder))
+    }
+
+    /// Things go to the Trash. Disks are ejected, as on a classic Mac.
+    private func discard(_ urls: [URL]) {
+        let disks = urls.filter { FolderPath.isDisk($0) && $0.standardizedFileURL.path != "/" }, others = urls.filter { !disks.contains($0) }
+        if !others.isEmpty { run(.trash(others)) }
+        if !disks.isEmpty { Task { await commands.eject(disks) } }
     }
 
     /// Copies promised files from where they arrive, so that names in use are
@@ -361,6 +389,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             add("Open", #selector(openSelection(_:)), to: menu)
             let items = tree.items(at: content.selectedURLs)
             if items.contains(where: \.isVolume) {
+                if !ejectable.isEmpty { add("Eject", #selector(eject(_:)), to: menu) }
                 add("Get Info", #selector(getInfo(_:)), to: menu)
                 return menu
             }
@@ -415,6 +444,18 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     @objc func getInfo(_ sender: Any?) {
         let urls = infoURLs
         if urls.isEmpty { NSSound.beep() } else { onInfo?(urls) }
+    }
+
+    /// The selected disks, or else the one this window shows.
+    private var ejectable: [URL] {
+        if isShaded || content.renamer.url != nil { return [] }
+        let items = usableItems
+        if items.isEmpty { return FolderPath.isDisk(folder) && folder.standardizedFileURL.path != "/" ? [folder] : [] }
+        return items.allSatisfy(\.isEjectable) ? items.map(\.url) : []
+    }
+    @objc func eject(_ sender: Any?) {
+        let disks = ejectable
+        if disks.isEmpty { NSSound.beep() } else { Task { await commands.eject(disks) } }
     }
 
     @objc func setLabel(_ sender: NSMenuItem) {
@@ -492,6 +533,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         case #selector(paste(_:)), #selector(moveHere(_:)): return canPaste
         case #selector(getInfo(_:)): return !infoURLs.isEmpty
         case #selector(quickLook(_:)): return canQuickLook
+        case #selector(eject(_:)): return !ejectable.isEmpty
         case #selector(setLabel(_:)):
             item.state = labelState(item.tag)
             return !changeable.isEmpty
@@ -511,7 +553,10 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     func windowDidMove(_ notification: Notification) { stateChanged() }
     func windowDidResize(_ notification: Notification) { stateChanged() }
     func windowDidResignKey(_ notification: Notification) { content.renamer.cancelClick() }
-    func windowDidBecomeKey(_ notification: Notification) { if isTrash { tree.reload() } else { tree.refreshIfRemote() } }
+    func windowDidBecomeKey(_ notification: Notification) { 
+        if isTrash { tree.reload() } else { tree.refreshIfRemote() }
+        showSpace()
+    }
     func windowWillClose(_ notification: Notification) {
         content.renamer.end(commit: true)
         tree.stop()
@@ -562,6 +607,14 @@ extension URL {
     }
 }
 
+extension FileItem {
+    /// How full a disk is.
+    func spaceNote(free: Int64) -> String {
+        func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+        return "\(name): \(size(free)) \(capacity.map { "of \(size($0)) " } ?? "")available"
+    }
+}
+
 /// The strip saying how many items there are, and the view below it.
 final class FolderContainerView: NSView, ActivityDependent {
     enum Status: Equatable {
@@ -572,6 +625,8 @@ final class FolderContainerView: NSView, ActivityDependent {
     var onRetry: (() -> Void)?
     var status: Status = .loading { didSet { if status != oldValue { statusChanged() } } }
     var availableBytes: Int64? { didSet { if availableBytes != oldValue { needsDisplay = true } } }
+    /// Says how full the selected disk is, in place of the number of items.
+    var diskNote: String? { didSet { if diskNote != oldValue { needsDisplay = true } } }
     var showsGrid = false { didSet { needsDisplay = true } }
     /// A list's headings draw their own top line over the strip's bottom line.
     var contentCoversLine = false { didSet { needsLayout = true } }
@@ -642,7 +697,9 @@ final class FolderContainerView: NSView, ActivityDependent {
         case .items(let count): count == 1 ? "1 item" : "\(count.formatted()) items"
         case .failed: "Not available"
         }
-        if case .items = status, let availableBytes {
+        if case .items = status, let diskNote {
+            text = diskNote
+        } else if case .items = status, let availableBytes {
             text += ", \(ByteCountFormatter.string(fromByteCount: availableBytes, countStyle: .file)) available"
         }
         // Equal room on both sides keeps it centred beside the grid mark.

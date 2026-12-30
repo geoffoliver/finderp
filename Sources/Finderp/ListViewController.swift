@@ -542,7 +542,7 @@ final class ListCellView: NSView {
                 self?.icon = image
                 self?.needsDisplay = true
             }
-        case (let item?, .size): text = item.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "—"
+        case (let item?, .size): text = item.sizeToShow.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "—"
         case (let item?, .kind): text = item.kindDescription
         case (let item?, .modified): text = Self.string(item.modified, relative: relativeDates)
         case (let item?, .created): text = Self.string(item.created, relative: relativeDates)

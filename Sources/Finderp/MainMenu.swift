@@ -48,7 +48,8 @@ enum MainMenu {
             item("Duplicate", #selector(Folder.duplicateSelection(_:)), "d"),
             item("Make Alias", #selector(Folder.makeAlias(_:)), "a", [.command, .control]), .separator(),
             item("Move to Trash", #selector(Folder.moveToTrash(_:)), "\u{8}"),
-            item("Empty Trash…", #selector(AppDelegate.emptyTrash(_:)), "\u{8}", [.command, .shift]),
+            item("Empty Trash…", #selector(AppDelegate.emptyTrash(_:)), "\u{8}", [.command, .shift]), .separator(),
+            item("Eject", #selector(Folder.eject(_:)), "e"),
         ])
         // Cut is for text only. Move Here does the same for files, more safely.
         _ = menu("Edit", [

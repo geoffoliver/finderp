@@ -31,7 +31,7 @@ extension WindowTests { @MainActor @Suite(.serialized) final class FileCommandTe
 
     deinit { try? FileManager.default.removeItem(at: base) }
 
-    static func commands(trash: URL?, emptier: TrashEmptier = .none) -> FileCommands {
+    static func commands(trash: URL?, emptier: TrashEmptier = .none, ejector: DiskEjector = .none) -> FileCommands {
         FileCommands(queue: FileOperationQueue(trash: TrashCan(
             move: { url in
                 guard let trash else { throw CocoaError(.featureUnsupported) }
@@ -39,7 +39,7 @@ extension WindowTests { @MainActor @Suite(.serialized) final class FileCommandTe
                 try FileManager.default.moveItem(at: url, to: new)
                 return new
             },
-            exists: { _ in trash != nil })), trash: trash.map { TrashPlace(folder: $0, others: { [] }) } ?? .system, emptier: emptier)
+            exists: { _ in trash != nil })), trash: trash.map { TrashPlace(folder: $0, others: { [] }) } ?? .system, emptier: emptier, ejector: ejector)
     }
 
     func wait(_ what: Comment, _ condition: () -> Bool) async throws {

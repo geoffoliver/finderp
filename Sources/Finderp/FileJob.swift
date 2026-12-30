@@ -56,6 +56,16 @@ extension FileOperation {
     }
     var itemCount: Int { items.count }
 
+    /// Whether this reads or changes anything on a disk. Undoing might.
+    func uses(_ disk: URL, _ disks: MountedDisks) -> Bool {
+        if case .undo = self { return true }
+        var places = items
+        if case .copy(_, let folder) = self { places.append(folder) }
+        if case .move(_, let folder) = self { places.append(folder) }
+        let disk = disk.standardizedFileURL.path
+        return places.contains { disks.disk(holding: $0.standardizedFileURL.path) == disk }
+    }
+
     var presentTense: String {
         let what = items.count == 1 ? "“\(items[0].nameWithoutDisk)”" : "\(items.count) items"
         return switch self {

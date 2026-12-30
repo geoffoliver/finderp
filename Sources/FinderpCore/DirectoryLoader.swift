@@ -43,7 +43,8 @@ public struct DirectoryLoader: Sendable {
         return all
     }
 
-    static func availableBytes(at folder: URL) async -> Int64? {
+    /// Free space on the disk holding `folder`.
+    public static func availableBytes(at folder: URL) async -> Int64? {
         await withCheckedContinuation { done in
             queue.async {
                 // A fresh URL avoids an earlier answer. Servers only give the second value.

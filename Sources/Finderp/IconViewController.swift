@@ -2,7 +2,7 @@ import AppKit
 import FinderpCore
 import FinderpSkin
 
-final class IconViewController: NSViewController, FolderContent, NSCollectionViewDataSource {
+final class IconViewController: NSViewController, FolderContent, NSCollectionViewDataSource, NSCollectionViewDelegate {
     var onOpen: (([FileItem]) -> Void)?
     var contextMenu: ((Bool) -> NSMenu)?
     let renamer: Renamer
@@ -25,6 +25,11 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
     override func loadView() {
         collection.collectionViewLayout = grid
         collection.dataSource = self
+        collection.delegate = self
+        collection.registerForDraggedTypes(DropHandler.types)
+        for isLocal in [true, false] { collection.setDraggingSourceOperationMask(.offered, forLocal: isLocal) }
+        collection.drop = { [weak self] in self?.drop }
+        collection.itemAt = { [weak self] in if let self, items.indices.contains($0) { items[$0] } else { nil } }
         collection.isSelectable = true
         collection.allowsMultipleSelection = true
         collection.backgroundColors = [look.skin.palette.content]
@@ -63,6 +68,42 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
     func scrollToSelection() {
         let frames = collection.selectionIndexPaths.sorted().compactMap { grid.layoutAttributesForItem(at: $0)?.frame }
         if let first = frames.first { collection.scrollToVisible(first) }
+    }
+
+    // MARK: Dragging
+
+    var drop: DropHandler?
+    var onTrash: (([URL]) -> Void)?
+    var dropTarget: URL? { didSet { if dropTarget != oldValue { markDropTarget() } } }
+    private var dragged: [URL] = []
+
+    func dragBegan(_ urls: [URL]) {
+        dragged = urls
+        collection.didDrag = true
+        renamer.cancelClick()
+    }
+
+    func dragEnded(_ operation: NSDragOperation) {
+        let urls = dragged
+        dragged = []
+        if operation == .delete, !urls.isEmpty { onTrash?(urls) }
+    }
+
+    private func markDropTarget() {
+        for case let cell as IconCell in collection.visibleItems() {
+            if let path = collection.indexPath(for: cell), path.item < items.count { cell.isDropTarget = items[path.item].url == dropTarget }
+        }
+    }
+
+    func collectionView(_ view: NSCollectionView, canDragItemsAt paths: Set<IndexPath>, with event: NSEvent) -> Bool { true }
+    func collectionView(_ view: NSCollectionView, pasteboardWriterForItemAt path: IndexPath) -> (any NSPasteboardWriting)? {
+        items.indices.contains(path.item) ? items[path.item].url as NSURL : nil
+    }
+    func collectionView(_ view: NSCollectionView, draggingSession session: NSDraggingSession, willBeginAt point: NSPoint, forItemsAt paths: Set<IndexPath>) {
+        dragBegan(paths.map(\.item).sorted().filter(items.indices.contains).map { items[$0].url })
+    }
+    func collectionView(_ view: NSCollectionView, draggingSession session: NSDraggingSession, endedAt point: NSPoint, dragOperation operation: NSDragOperation) {
+        dragEnded(operation)
     }
 
     // MARK: Renaming
@@ -128,6 +169,7 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
         let cell = view.makeItem(withIdentifier: IconCell.identifier, for: path)
         (cell as? IconCell)?.show(items[path.item], look: look)
         (cell as? IconCell)?.hidesName = items[path.item].url == renamer.url
+        (cell as? IconCell)?.isDropTarget = items[path.item].url == dropTarget
         return cell
     }
 }
@@ -140,6 +182,10 @@ final class IconCollectionView: NSCollectionView {
     var willClick: () -> Void = {}
     var willType: () -> Void = {}
     var nameClicked: (Int) -> Void = { _ in }
+    var drop: () -> DropHandler? = { nil }
+    var itemAt: (Int) -> FileItem? = { _ in nil }
+    /// Set when the press being tracked turns into a drag of items.
+    var didDrag = false
     /// Replaced in tests, which AppKit's mouse tracking would end.
     var track: ((NSEvent) -> Void)?
     private var typeSelect = TypeSelect()
@@ -148,9 +194,7 @@ final class IconCollectionView: NSCollectionView {
     override func menu(for event: NSEvent) -> NSMenu? {
         willClick()
         window?.makeFirstResponder(self)
-        // Only an icon or its name counts, as for other clicks.
-        let point = convert(event.locationInWindow, from: nil), hit = hitTest(superview?.convert(point, from: self) ?? point)
-        guard hit !== self, hit != nil, let path = indexPathForItem(at: point) else {
+        guard let path = path(at: convert(event.locationInWindow, from: nil)) else {
             selectionIndexPaths = []
             return contextMenu(false)
         }
@@ -161,12 +205,20 @@ final class IconCollectionView: NSCollectionView {
         return contextMenu(true)
     }
 
+    /// Only an icon or its name counts, as for other clicks.
+    private func path(at point: CGPoint) -> IndexPath? {
+        let hit = hitTest(superview?.convert(point, from: self) ?? point)
+        return hit === self || hit == nil ? nil : indexPathForItem(at: point)
+    }
+
     override func mouseDown(with event: NSEvent) {
+        didDrag = false
         willClick()
         let point = convert(event.locationInWindow, from: nil), clicked = indexPathForItem(at: point)
         let isOnName = clicked.flatMap { item(at: $0) as? IconCell }?.isName(at: point, in: self) ?? false
         let wasChosen = event.isPlainClick && isOnName && selectionIndexPaths == clicked.map { [$0] }
         if let track { track(event) } else { super.mouseDown(with: event) }
+        if didDrag { return }
         if wasChosen, let clicked, !event.becameDrag(endingWith: NSApp.currentEvent) { nameClicked(clicked.item) }
         let path = indexPathForItem(at: point)
         lead = path?.item
@@ -217,6 +269,31 @@ final class IconCollectionView: NSCollectionView {
         selectionIndexPaths = extend ? selectionIndexPaths.union([path]) : [path]
         if let frame = collectionViewLayout?.layoutAttributesForItem(at: path)?.frame { scrollToVisible(frame) }
     }
+
+    override func beginDraggingSession(with items: [NSDraggingItem], event: NSEvent, source: any NSDraggingSource) -> NSDraggingSession {
+        trim(items)
+        return super.beginDraggingSession(with: items, event: event, source: source)
+    }
+
+    /// Leaves only the icon and name, so that empty space does not keep them away from the pointer.
+    func trim(_ items: [NSDraggingItem]) {
+        for item in items {
+            let middle = CGPoint(x: item.draggingFrame.midX, y: item.draggingFrame.midY)
+            if let face = indexPathForItem(at: middle).flatMap({ self.item(at: $0) })?.view as? IconCellView { item.show(face, only: face.contentBox, in: self) }
+        }
+    }
+
+    // MARK: Drops
+
+    private func item(under info: any NSDraggingInfo) -> FileItem? { path(at: convert(info.draggingLocation, from: nil)).flatMap { itemAt($0.item) } }
+
+    override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation { drop()?.entered(info, over: item(under: info), in: self) ?? [] }
+    override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation { drop()?.updated(info, over: item(under: info), in: self) ?? [] }
+    override func draggingExited(_ info: (any NSDraggingInfo)?) { drop()?.exited() }
+    override func draggingEnded(_ info: any NSDraggingInfo) { drop()?.exited() }
+    override func prepareForDragOperation(_ info: any NSDraggingInfo) -> Bool { true }
+    override func performDragOperation(_ info: any NSDraggingInfo) -> Bool { drop()?.perform(info, over: item(under: info)) ?? false }
+    override func concludeDragOperation(_ info: (any NSDraggingInfo)?) {}
 }
 
 final class IconGridLayout: NSCollectionViewLayout {
@@ -258,6 +335,11 @@ final class IconCell: NSCollectionViewItem {
         set { face?.hidesName = newValue }
     }
 
+    var isDropTarget: Bool {
+        get { face?.isDropTarget ?? false }
+        set { face?.isDropTarget = newValue }
+    }
+
     func show(_ item: FileItem, look: SkinAppearance) { face?.show(item, look: look) }
 
     func isName(at point: CGPoint, in view: NSView) -> Bool { face.map { $0.isName(at: $0.convert(point, from: view)) } ?? false }
@@ -281,6 +363,9 @@ final class IconCellView: NSView {
     private var icon: NSImage?
     /// True while the name is being edited on top.
     var hidesName = false { didSet { if hidesName != oldValue { needsDisplay = true } } }
+    /// True while a drag is held over this folder.
+    var isDropTarget = false { didSet { if isDropTarget != oldValue { needsDisplay = true } } }
+    private var isMarked: Bool { isSelected || isDropTarget }
     var isSelected = false {
         didSet {
             if isSelected != oldValue { needsDisplay = true }
@@ -309,17 +394,17 @@ final class IconCellView: NSView {
 
     private func label(_ item: FileItem, _ look: SkinAppearance) -> (text: NSAttributedString, rect: CGRect) {
         let p = look.skin.palette, font = look.font(.views)
-        let text = SkinText.attributed(item.name, font: font, color: isSelected ? p.selectedText : p.text, alignment: .center, slanted: item.isAlias)
+        let text = SkinText.attributed(item.name, font: font, color: isMarked ? p.selectedText : p.text, alignment: .center, slanted: item.isAlias)
         let width = min(bounds.width - 4, SkinText.width(text, font: font) + 4)
         return (text, CGRect(x: floor(bounds.midX - width / 2), y: iconRect.maxY, width: width, height: SkinText.lineHeight(font)))
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let item, let look else { return }
-        icon?.drawIcon(in: iconRect, selected: isSelected, dimmed: item.isHidden)
+        icon?.drawIcon(in: iconRect, selected: isMarked, dimmed: item.isHidden)
         if hidesName { return }
         let (text, rect) = label(item, look)
-        if isSelected {
+        if isMarked {
             look.skin.palette.selection.setFill()
             rect.fill()
         }
@@ -327,6 +412,9 @@ final class IconCellView: NSView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? { superview?.menu(for: event) }
+
+    /// The icon and its name, without the space around them.
+    var contentBox: CGRect? { if let item, let look { iconRect.union(label(item, look).rect).integral } else { nil } }
 
     func isName(at point: CGPoint) -> Bool {
         if let item, let look { label(item, look).rect.contains(point) } else { false }

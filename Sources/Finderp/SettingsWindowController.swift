@@ -67,6 +67,8 @@ class SettingsPane: NSViewController {
 final class GeneralSettings: SettingsPane {
     private let preferences: Preferences
     private let folder = NSPopUpButton()
+    let springs = NSButton(checkboxWithTitle: "Open folders when dragging over them", target: nil, action: nil)
+    let springDelay = NSSlider(value: 0.7, minValue: 0.2, maxValue: 2, target: nil, action: nil)
 
     init(_ preferences: Preferences) {
         self.preferences = preferences
@@ -80,9 +82,21 @@ final class GeneralSettings: SettingsPane {
         folder.action = #selector(folderChosen)
         folder.setAccessibilityLabel("New windows show")
         row("New windows show:", [folder])
+        springs.target = self
+        springs.action = #selector(springsChanged)
+        springDelay.target = self
+        springDelay.action = #selector(springsChanged)
+        springDelay.isContinuous = false
+        springDelay.setAccessibilityLabel("Delay before opening")
+        springDelay.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        row("Spring-loaded folders:", [springs])
+        row("Delay:", [NSTextField(labelWithString: "Short"), springDelay, NSTextField(labelWithString: "Long")])
     }
 
     override func refresh() {
+        springs.state = preferences.springsFolders ? .on : .off
+        springDelay.doubleValue = preferences.springDelay
+        springDelay.isEnabled = preferences.springsFolders
         let chosen = preferences.newWindowFolder, home = URL.homeDirectory
         var choices = [URL(fileURLWithPath: "/"), home, home.appending(path: "Desktop"), home.appending(path: "Documents"), URL(fileURLWithPath: "/Applications")]
         if !choices.contains(where: { $0.path == chosen.path }) { choices.append(chosen) }
@@ -95,6 +109,12 @@ final class GeneralSettings: SettingsPane {
         folder.menu?.addItem(.separator())
         folder.menu?.addItem(withTitle: "Other…", action: nil, keyEquivalent: "")
         folder.selectItem(at: choices.firstIndex { $0.path == chosen.path } ?? 1)
+    }
+
+    @objc private func springsChanged() {
+        preferences.springsFolders = springs.state == .on
+        preferences.springDelay = springDelay.doubleValue
+        springDelay.isEnabled = preferences.springsFolders
     }
 
     @objc private func folderChosen() {

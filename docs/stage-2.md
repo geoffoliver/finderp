@@ -3,7 +3,8 @@
 Expands Stage 2 of [plan.md](plan.md), which stays the authority on behaviour.
 Stage 2 is approved. Tests are written before the code they cover.
 
-**Status: 2a and 2b are done, tested and tried by hand (2026-12-30). Next is 2c.**
+**Status: 2a and 2b are done, tested and tried by hand (2026-12-30). So is
+2c, apart from one later fix: see [Tried by hand](#tried-by-hand-2c). Next is 2d.**
 
 ## Pieces
 
@@ -21,6 +22,7 @@ Each ends with a working app and is a good place to clear.
 
 All approved by Geoff, 2026-12-30. One item and empty space are in plan.md. Also:
 
+- **Copy** is in the menu for one or several items (added at Geoff's request).
 - **Several items:** the item menu without Rename.
 - **A disk:** Open, Get Info. Eject joins it in Stage 3. No Rename, Duplicate or
   Trash.
@@ -84,8 +86,8 @@ thread and returns a `FileOperationResult`. Cancelling the Swift task cancels it
 - `Renamer` and `NameEditor` edit names in both views.
 - Clicking the name of the only selected item starts renaming after the system's
   double-click time. Any other click, key, drag, selection change or change of
-  window cancels it. **2c:** starting a drag must cancel it too
-  (`Renamer.cancelClick`).
+  window cancels it. So does starting a drag
+  (`dragBegan`).
 - AppKit's mouse tracking ends the tests' run loop, so tests replace it through
   `track` in the two views.
 - Undo goes to `ClassicWindow` first, which gives it to text being edited, or
@@ -93,15 +95,51 @@ thread and returns a `FileOperationResult`. Cancelling the Swift task cancels it
 
 Choices made in 2b, easy to change:
 
-- Undo is unavailable while any operation is running. **2c must revisit this**,
-  or a long copy will block Undo.
 - New Folder always goes in the window's own folder, even in an expanded list.
 - Renaming shows the whole name, including a hidden extension, and selects the
   part before the extension. An empty name leaves the old one.
 - File commands are off in a collapsed window, where the selection is unseen.
-- Cut, Copy and Paste are in the Edit menu for text only, until 2c.
+- Cut is for text only. For files, Move Here takes its place.
 - Go to Folder looks for paths without "/" or "~" in the front window's folder.
 - An undo that fails is dropped from the list, after an explanation.
+
+## How transfers work (2c)
+
+- `FileJob` is one running operation. After a second (`progressDelay`) it appears
+  in the one Progress window, which never takes the keyboard. Stop keeps what is
+  finished, and that can be undone.
+- Undo and Redo are off while an operation is too new to be shown, because it
+  could finish and be what Undo means. Once it is shown, Undo works on what was
+  done before it. Undoing itself always takes turns.
+- `ConflictWindowController` holds up only its own operation. Return means Keep
+  Both and Escape means Stop, so no key replaces anything.
+- Quitting during a copy, move, duplicate, delete or undo asks first, then stops it.
+- `DropRule` decides between moving and copying by path alone, using the system's
+  list of disks, so a drag never waits for a server. `DropHandler` applies it for
+  both views. Files from an app that does not offer "move" are copied, not moved.
+- Promised files (Mail, Photos, browsers) arrive in a temporary folder and are
+  copied from there, so conflicts and Undo work as usual.
+- `SpringFolders` closes windows that opened by themselves when the drag ends,
+  except the one that took the drop. It watches the mouse button, because a drag
+  from another app does not always say when it ends.
+- New items are selected only if nothing else has been selected meanwhile.
+- Tests use a pasteboard of their own (`FileCommands.pasteboard`), never the real
+  one. AppKit's drag loop, and `performClick`, would end the tests' run loop.
+
+Choices made in 2c, easy to change:
+
+- Progress and conflict windows look like ordinary macOS. Geoff is happy with that.
+- In a list, only an item's icon and name can be dragged or dropped on. Dragging
+  from elsewhere in a row selects rows. Geoff agreed.
+- Dropping on a package, an application or an alias counts as dropping in the window.
+
+## Tried by hand (2c)
+
+Geoff tried these on 2026-12-30, and all worked: dragging in both views, to and
+from Apple's Finder, to the Trash in the Dock, from Mail, Photos or Safari, nested
+spring-loaded folders, and a large copy with Stop, Undo and quitting. The dragged
+icons were too far from the pointer, because AppKit drags whole cells. `trim` in
+both views now leaves only the icon and name; Geoff has yet to try that.
 
 ## Hidden files
 
@@ -129,18 +167,18 @@ long names and near window edges. Clicking a name to rename was added afterwards
 
 ## Watch for in later pieces
 
-- Duplicating something large shows no progress and cannot be stopped until 2c.
 - Go to Folder can select a hidden file only while hidden files are shown.
-- Replacing a folder (2c) reports it as gone, so its window closes.
+- Replacing a folder reports it as gone, so its window closes.
 - Some servers refuse extended attributes. Copies to them may fail (Stage 3).
 
 ## Checking
 
-`scripts/test.sh` runs everything (219 tests, about 35 seconds). The engine's
+`scripts/test.sh` runs everything (264 tests, about 45 seconds). The engine's
 tests touch only their own temporary folders and small disk images, which they
 mount inside those folders. On 2026-12-30, six safety rules were broken on purpose
 in scratch copies (never overwrite, unchanged original, disks inside folders,
 putting back a replaced item, removing partial copies, replacing an enclosing
-folder). A test caught each one.
+folder). A test caught each one. The same was done
+for eight rules in 2c.
 
 Not tested: real servers (Stage 3), and disks formatted for Windows.

@@ -301,13 +301,14 @@ extension WindowTests { @MainActor @Suite(.serialized) final class FileCommandTe
 
     /// Clicks an item on its icon or its name. AppKit's own tracking would stop
     /// the run loop the tests are in, so this selects the item in its place.
-    func click(_ name: String, onName: Bool = true, count: Int = 1, with modifiers: NSEvent.ModifierFlags = [], isFirst: Bool = false, _ c: FolderWindowController) throws {
+    func click(_ name: String, onName: Bool = true, count: Int = 1, with modifiers: NSEvent.ModifierFlags = [], isFirst: Bool = false,
+               whileTracking: (() -> Void)? = nil, _ c: FolderWindowController) throws {
         let window = try #require(c.window), view = c.content.focusView
         window.contentView?.layoutSubtreeIfNeeded()
         let icon = try #require(c.iconFrame(for: folder.appendingPathComponent(name)))
         let point = !onName ? CGPoint(x: icon.midX, y: icon.midY)
             : view is IconCollectionView ? CGPoint(x: icon.midX, y: icon.minY - 6) : CGPoint(x: icon.maxX + 10, y: icon.midY)
-        let track: (NSEvent) -> Void = { _ in self.select(name, in: c) }
+        let track: (NSEvent) -> Void = { _ in self.select(name, in: c); whileTracking?() }
         (view as? IconCollectionView)?.track = track
         (view as? ListOutlineView)?.track = track
         let event = try mouse(.leftMouseDown, at: window.convertPoint(fromScreen: point), count: count, with: modifiers, c)
@@ -444,13 +445,13 @@ extension WindowTests { @MainActor @Suite(.serialized) final class FileCommandTe
         let point = view.convert(window.convertPoint(fromScreen: CGPoint(x: icon.midX, y: icon.midY)), from: nil)
         func titles(_ menu: NSMenu?) -> [String] { menu?.items.filter { !$0.isSeparatorItem }.map(\.title) ?? [] }
 
-        #expect(titles(try rightClick(point, in: view, c)) == ["Open", "Rename", "Duplicate", "Make Alias", "Move to Trash"])
+        #expect(titles(try rightClick(point, in: view, c)) == ["Open", "Copy", "Rename", "Duplicate", "Make Alias", "Move to Trash"])
         #expect(selected(c) == ["one.txt"])
         select("one.txt", "two.txt", in: c)
-        #expect(titles(try rightClick(point, in: view, c)) == ["Open", "Duplicate", "Make Alias", "Move to Trash"])
+        #expect(titles(try rightClick(point, in: view, c)) == ["Open", "Copy", "Duplicate", "Make Alias", "Move to Trash"])
         #expect(selected(c) == ["one.txt", "two.txt"])
         let empty = CGPoint(x: 200, y: view.bounds.maxY - 10)
-        #expect(titles(try rightClick(empty, in: view, c)) == ["New Folder", "View"])
+        #expect(titles(try rightClick(empty, in: view, c)) == ["New Folder", "Paste", "View"])
         #expect(selected(c).isEmpty)
         finish()
     }

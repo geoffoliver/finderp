@@ -57,6 +57,9 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
         table.cornerView = sortButton
         table.dataSource = self
         table.delegate = self
+        table.registerForDraggedTypes(DropHandler.types)
+        for isLocal in [true, false] { table.setDraggingSourceOperationMask(.offered, forLocal: isLocal) }
+        table.drop = { [weak self] in self?.drop }
         table.allowsMultipleSelection = true
         table.allowsColumnReordering = false
         table.columnAutoresizingStyle = .noColumnAutoresizing
@@ -108,6 +111,44 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
     }
 
     func scrollToSelection() { if let row = table.selectedRowIndexes.first { table.scrollRowToVisible(row) } }
+
+    // MARK: Dragging
+
+    var drop: DropHandler?
+    var onTrash: (([URL]) -> Void)?
+    var dropTarget: URL? { didSet { if dropTarget != oldValue { markDropTarget() } } }
+    private var dragged: [URL] = []
+
+    func dragBegan(_ urls: [URL]) {
+        dragged = urls
+        table.didDrag = true
+        renamer.cancelClick()
+    }
+
+    func dragEnded(_ operation: NSDragOperation) {
+        let urls = dragged
+        dragged = []
+        if operation == .delete, !urls.isEmpty { onTrash?(urls) }
+    }
+
+    private func markDropTarget() {
+        let name = table.column(withIdentifier: NSUserInterfaceItemIdentifier(SortKey.name.rawValue))
+        table.enumerateAvailableRowViews { _, row in
+            (table.view(atColumn: name, row: row, makeIfNecessary: false) as? ListCellView)?.isDropTarget = isDropTarget(table.node(at: row))
+        }
+    }
+
+    private func isDropTarget(_ node: FolderTree.Node?) -> Bool { dropTarget != nil && node?.item?.url == dropTarget }
+
+    func outlineView(_ view: NSOutlineView, pasteboardWriterForItem item: Any) -> (any NSPasteboardWriting)? {
+        (item as? FolderTree.Node)?.item?.url as NSURL?
+    }
+    func outlineView(_ view: NSOutlineView, draggingSession session: NSDraggingSession, willBeginAt point: NSPoint, forItems items: [Any]) {
+        dragBegan(items.compactMap { ($0 as? FolderTree.Node)?.item?.url })
+    }
+    func outlineView(_ view: NSOutlineView, draggingSession session: NSDraggingSession, endedAt point: NSPoint, operation: NSDragOperation) {
+        dragEnded(operation)
+    }
 
     // MARK: Renaming
 
@@ -234,6 +275,7 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
         cell.identifier = id
         cell.show(node, key: SortKey(rawValue: id.rawValue) ?? .name, look: look, relativeDates: preferences.usesRelativeDates)
         cell.hidesName = id.rawValue == SortKey.name.rawValue && isRenamed(node)
+        cell.isDropTarget = id.rawValue == SortKey.name.rawValue && isDropTarget(node)
         return cell
     }
 
@@ -288,6 +330,9 @@ final class ListOutlineView: NSOutlineView {
     var willClick: () -> Void = {}
     var willType: () -> Void = {}
     var nameClicked: (Int) -> Void = { _ in }
+    var drop: () -> DropHandler? = { nil }
+    /// Set when the press being tracked turns into a drag of rows.
+    var didDrag = false
     /// Replaced in tests, which AppKit's mouse tracking would end.
     var track: ((NSEvent) -> Void)?
     var onExpand: ((_ nodes: [FolderTree.Node], _ expand: Bool, _ deep: Bool) -> Void)?
@@ -345,14 +390,28 @@ final class ListOutlineView: NSOutlineView {
             window?.makeFirstResponder(self)
             onExpand?([node], !node.isExpanded, event.modifierFlags.contains(.option))
         } else {
-            let row = row(at: point), column = column(at: point)
-            let cell = row >= 0 && column == 0 ? view(atColumn: column, row: row, makeIfNecessary: false) as? ListCellView : nil
+            didDrag = false
+            let row = row(at: point), cell = nameCell(at: point)
             let isOnName = cell.map { $0.nameBox?.contains($0.convert(point, from: self)) ?? false } ?? false
             let wasChosen = event.isPlainClick && event.timestamp != firstClick && isOnName && selectedRowIndexes == [row]
             if let track { track(event) } else { super.mouseDown(with: event) }
-            if wasChosen, !event.becameDrag(endingWith: NSApp.currentEvent) { nameClicked(row) }
+            if wasChosen, !didDrag, !event.becameDrag(endingWith: NSApp.currentEvent) { nameClicked(row) }
         }
     }
+
+    private func nameCell(at point: CGPoint) -> ListCellView? {
+        let row = row(at: point), column = column(at: point)
+        return row >= 0 && column == 0 ? view(atColumn: column, row: row, makeIfNecessary: false) as? ListCellView : nil
+    }
+
+    /// Whether this is on an item's icon or name. Dragging from anywhere else chooses rows.
+    private func isOnItem(_ point: CGPoint) -> Bool {
+        guard let cell = nameCell(at: point) else { return false }
+        let place = cell.convert(point, from: self)
+        return cell.iconBox?.contains(place) == true || cell.nameBox?.contains(place) == true
+    }
+
+    override func canDragRows(with rows: IndexSet, at point: NSPoint) -> Bool { isOnItem(point) }
 
     override func mouseDragged(with event: NSEvent) {
         willType()
@@ -372,6 +431,34 @@ final class ListOutlineView: NSOutlineView {
         let folders = selectedRowIndexes.compactMap { node(at: $0) }.filter(\.isExpandable)
         if !folders.isEmpty { onExpand?(folders, key == .rightArrow, modifiers == .option) }
     }
+
+    override func beginDraggingSession(with items: [NSDraggingItem], event: NSEvent, source: any NSDraggingSource) -> NSDraggingSession {
+        trim(items)
+        return super.beginDraggingSession(with: items, event: event, source: source)
+    }
+
+    /// Leaves only the icon and name, so that empty space does not keep them away from the pointer.
+    func trim(_ items: [NSDraggingItem]) {
+        for item in items {
+            let row = row(at: CGPoint(x: item.draggingFrame.midX, y: item.draggingFrame.midY))
+            if row >= 0, let cell = view(atColumn: 0, row: row, makeIfNecessary: true) as? ListCellView { item.show(cell, only: cell.contentBox, in: self) }
+        }
+    }
+
+    // MARK: Drops
+
+    private func item(under info: any NSDraggingInfo) -> FileItem? {
+        let point = convert(info.draggingLocation, from: nil)
+        return isOnItem(point) ? node(at: row(at: point))?.item : nil
+    }
+
+    override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation { drop()?.entered(info, over: item(under: info), in: self) ?? [] }
+    override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation { drop()?.updated(info, over: item(under: info), in: self) ?? [] }
+    override func draggingExited(_ info: (any NSDraggingInfo)?) { drop()?.exited() }
+    override func draggingEnded(_ info: any NSDraggingInfo) { drop()?.exited() }
+    override func prepareForDragOperation(_ info: any NSDraggingInfo) -> Bool { true }
+    override func performDragOperation(_ info: any NSDraggingInfo) -> Bool { drop()?.perform(info, over: item(under: info)) ?? false }
+    override func concludeDragOperation(_ info: (any NSDraggingInfo)?) {}
 }
 
 final class SkinnedRowView: NSTableRowView {
@@ -460,6 +547,11 @@ final class ListCellView: NSView {
         needsDisplay = true
     }
 
+    /// True while a drag is held over this folder.
+    var isDropTarget = false { didSet { if isDropTarget != oldValue { needsDisplay = true } } }
+
+    var iconBox: CGRect? { node.flatMap { $0.item != nil && key == .name ? ListLayout(depth: $0.depth, height: bounds.height).icon : nil } }
+    var contentBox: CGRect? { if let iconBox, let nameBox { iconBox.union(nameBox).intersection(bounds).integral } else { nil } }
     /// The box around a selected item's name.
     var nameBox: CGRect? {
         guard let look, let node, node.item != nil, key == .name else { return nil }
@@ -475,7 +567,7 @@ final class ListCellView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let look, let node else { return }
-        let selected = (superview as? NSTableRowView)?.isSelected == true
+        let selected = (superview as? NSTableRowView)?.isSelected == true || isDropTarget
         let p = look.skin.palette, font = look.font(.views), layout = ListLayout(depth: node.depth, height: bounds.height)
         if key == .name, node.isExpandable { look.skin.drawTriangle(in: layout.triangle, expanded: node.isExpanded) }
         icon?.drawIcon(in: layout.icon, selected: selected, dimmed: node.item?.isHidden == true)

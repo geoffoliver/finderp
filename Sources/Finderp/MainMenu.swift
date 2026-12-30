@@ -40,10 +40,11 @@ enum MainMenu {
             item("Make Alias", #selector(Folder.makeAlias(_:)), "a", [.command, .control]), .separator(),
             item("Move to Trash", #selector(Folder.moveToTrash(_:)), "\u{8}"),
         ])
-        // Cut, Copy and Paste are for text until Finderp can copy files.
+        // Cut is for text only. Move Here does the same for files, more safely.
         _ = menu("Edit", [
             item("Undo", #selector(ClassicWindow.undo(_:)), "z"), item("Redo", #selector(ClassicWindow.redo(_:)), "z", [.command, .shift]), .separator(),
             item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"), item("Paste", #selector(NSText.paste(_:)), "v"),
+            item("Move Here", #selector(Folder.moveHere(_:)), "v", [.command, .option]),
             item("Select All", #selector(NSResponder.selectAll(_:)), "a"),
         ])
         _ = menu("View", [

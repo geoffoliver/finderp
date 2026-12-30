@@ -9,6 +9,11 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     var onOpen: (([FileItem]) -> Void)?
     var onOpenFolder: ((URL) -> Void)?
     var onClose: (() -> Void)?
+    /// A drag was held over a folder here.
+    var onSpring: ((URL) -> Void)?
+    var onDragEnter: (() -> Void)?
+    /// Something was dropped here.
+    var onReceive: (() -> Void)?
     var onStateChange: ((FolderViewState) -> Void)?
 
     private let look: SkinAppearance
@@ -17,6 +22,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     let tree: FolderTree
     private var model: FolderModel { tree.root }
     private let container: FolderContainerView
+    private let drop: DropHandler
     private(set) var content: any FolderContent
     private var viewMode: ViewMode
     private var columnWidths: [String: Double]?
@@ -29,6 +35,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     init(folder: URL, state: FolderViewState, look: SkinAppearance, preferences: Preferences, commands: FileCommands = .shared) {
         self.folder = folder
+        drop = DropHandler(folder: folder)
         self.commands = commands
         self.look = look
         self.preferences = preferences
@@ -58,6 +65,22 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         }
         window.undoHandler = self
         container.onRetry = { [weak self] in self?.tree.reload() }
+        drop.canReceive = { [weak self] in self?.canReceive ?? false }
+        drop.onTarget = { [weak self] folder, item in
+            self?.content.dropTarget = item?.url
+            self?.container.isDropTarget = folder != nil && item == nil
+        }
+        drop.onDrop = { [weak self] action, urls, folder in
+            self?.onReceive?()
+            self?.receive(urls, action, into: folder)
+        }
+        drop.onPromises = { [weak self] promises, folder in
+            self?.onReceive?()
+            self?.receive(promises, into: folder)
+        }
+        drop.onEnter = { [weak self] in self?.onDragEnter?() }
+        drop.onSpring = { [weak self] in self?.onSpring?($0) }
+        drop.springDelay = { [preferences] in preferences.springsFolders ? preferences.springDelay : nil }
         install(content)
         tree.onChange = { [weak self] in self?.modelChanged() }
         tree.showsHidden = preferences.showsHiddenFiles
@@ -106,6 +129,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     private func install(_ content: any FolderContent) {
         content.onOpen = { [weak self] in self?.onOpen?($0) }
+        content.drop = drop
+        content.onTrash = { [weak self] in self?.run(.trash($0)) }
         content.contextMenu = { [weak self] in self?.contextMenu(onItems: $0) ?? NSMenu() }
         content.renamer.onRename = { [weak self] in self?.rename($0, to: $1) }
         // The selection may have changed since the click.
@@ -230,13 +255,48 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         return isShaded || content.renamer.url != nil || items.contains(where: \.isVolume) ? [] : items.map(\.url)
     }
 
-    private var canMakeFolder: Bool {
-        !isShaded && content.renamer.url == nil && !FolderPath.isComputer(folder) && model.phase == .loaded
+    private var canReceive: Bool { !isShaded && !FolderPath.isComputer(folder) && model.phase == .loaded }
+    private var canMakeFolder: Bool { canReceive && content.renamer.url == nil }
+    private var canCopy: Bool { !isShaded && content.renamer.url == nil && !content.selectedURLs.isEmpty }
+    private var canPaste: Bool { canMakeFolder && commands.pasteboard.hasFiles }
+
+    /// Runs an operation and selects what it made, unless something else has
+    /// been selected meanwhile.
+    private func run(_ operation: FileOperation, thenRename: Bool = false) {
+        let before = content.selectedURLs
+        Task {
+            let created = await commands.run(operation).created
+            if content.selectedURLs.isSubset(of: before) { select(created, thenRename: thenRename) }
+        }
     }
 
-    /// Runs an operation and selects what it made.
-    private func run(_ operation: FileOperation, thenRename: Bool = false) {
-        Task { select(await commands.run(operation).created, thenRename: thenRename) }
+    private func receive(_ urls: [URL], _ action: DropRule.Action, into folder: URL) {
+        run(action == .copy ? .copy(urls, into: folder) : .move(urls, into: folder))
+    }
+
+    /// Copies promised files from where they arrive, so that names in use are
+    /// asked about, and undoing puts them in the Trash.
+    func receive(_ promises: [NSFilePromiseReceiver], into folder: URL) {
+        let before = content.selectedURLs
+        Task {
+            guard let arrived = try? await PromisedFiles.collect(promises) else { return commands.tell(Self.notReceived, "") }
+            if arrived.failed { commands.tell(Self.notReceived, "The app they came from did not supply them.") }
+            if !arrived.files.isEmpty {
+                let created = await commands.run(.copy(arrived.files, into: folder)).created
+                if content.selectedURLs.isSubset(of: before) { select(created) }
+            }
+            try? FileManager.default.removeItem(at: arrived.folder)
+        }
+    }
+    private static let notReceived = "Some of the items could not be received."
+
+    @objc func copy(_ sender: Any?) {
+        if canCopy { commands.pasteboard.writeFiles(tree.items(at: content.selectedURLs).map(\.url)) } else { NSSound.beep() }
+    }
+    @objc func paste(_ sender: Any?) { pasteFiles(.copy) }
+    @objc func moveHere(_ sender: Any?) { pasteFiles(.move) }
+    private func pasteFiles(_ action: DropRule.Action) {
+        if canPaste { receive(commands.pasteboard.fileURLs, action, into: folder) } else { NSSound.beep() }
     }
 
     @objc func newFolder(_ sender: Any?) { if canMakeFolder { run(.newFolder(in: folder), thenRename: true) } else { NSSound.beep() } }
@@ -278,6 +338,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             let items = tree.items(at: content.selectedURLs)
             if items.contains(where: \.isVolume) { return menu }
             menu.addItem(.separator())
+            add("Copy", #selector(copy(_:)), to: menu)
             if items.count == 1 { add("Rename", #selector(renameSelection(_:)), to: menu) }
             add("Duplicate", #selector(duplicateSelection(_:)), to: menu)
             add("Make Alias", #selector(makeAlias(_:)), to: menu)
@@ -285,6 +346,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             add("Move to Trash", #selector(moveToTrash(_:)), to: menu)
         } else {
             add("New Folder", #selector(newFolder(_:)), to: menu)
+            add("Paste", #selector(paste(_:)), to: menu)
             let view = NSMenu()
             add("as Icons", #selector(viewAsIcons(_:)), to: view)
             add("as List", #selector(viewAsList(_:)), to: view)
@@ -315,6 +377,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         switch item.action {
         case #selector(openSelection(_:)): return !content.selectedURLs.isEmpty
         case #selector(newFolder(_:)): return canMakeFolder
+        case #selector(copy(_:)): return canCopy
+        case #selector(paste(_:)), #selector(moveHere(_:)): return canPaste
         case #selector(renameSelection(_:)): return changeable.count == 1
         case #selector(duplicateSelection(_:)), #selector(makeAlias(_:)), #selector(moveToTrash(_:)): return !changeable.isEmpty
         case #selector(openEnclosingFolder(_:)): return FolderPath.enclosing(folder) != nil
@@ -385,13 +449,18 @@ final class FolderContainerView: NSView, ActivityDependent {
         }
     }
 
+    /// True while a drag would put things in this folder.
+    var isDropTarget = false { didSet { outline.isHidden = !isDropTarget } }
+
     private let look: SkinAppearance
+    private let outline: DropOutlineView
     private let message = NSStackView()
     private let messageText = NSTextField(wrappingLabelWithString: "")
     private let settingsButton = NSButton(title: "Open Privacy Settings…", target: nil, action: nil)
 
     init(look: SkinAppearance) {
         self.look = look
+        outline = DropOutlineView(look: look)
         super.init(frame: .zero)
         let retry = NSButton(title: "Try Again", target: self, action: #selector(retry))
         settingsButton.target = self
@@ -402,6 +471,8 @@ final class FolderContainerView: NSView, ActivityDependent {
         for view in [messageText, retry, settingsButton] { message.addArrangedSubview(view) }
         message.isHidden = true
         addSubview(message)
+        outline.isHidden = true
+        addSubview(outline)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -419,6 +490,7 @@ final class FolderContainerView: NSView, ActivityDependent {
         let area = CGRect(x: 0, y: infoBar.maxY, width: bounds.width, height: max(0, bounds.height - infoBar.maxY))
         let overlap: CGFloat = contentCoversLine ? 1 : 0
         contentView?.frame = CGRect(x: 0, y: area.minY - overlap, width: area.width, height: area.height + overlap)
+        outline.frame = area
         let width = max(0, min(360, area.width - 40))
         messageText.preferredMaxLayoutWidth = width
         let height = message.fittingSize.height
@@ -461,5 +533,25 @@ final class FolderContainerView: NSView, ActivityDependent {
     @objc private func retry() { onRetry?() }
     @objc private func openPrivacySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(url) }
+    }
+}
+
+/// A border inside a window that a drag would drop things in.
+private final class DropOutlineView: NSView {
+    private let look: SkinAppearance
+
+    init(look: SkinAppearance) {
+        self.look = look
+        super.init(frame: .zero)
+        // Stays above rows and icons, which have layers of their own.
+        wantsLayer = true
+        layer?.zPosition = 2000
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        look.skin.palette.selection.setFill()
+        bounds.frame(withWidth: 2)
     }
 }

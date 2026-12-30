@@ -34,6 +34,16 @@ final class Preferences {
         get { defaults.bool(forKey: "showsHiddenFiles") }
         set { set(newValue, "showsHiddenFiles") }
     }
+    /// Whether folders open when a drag is held over them.
+    var springsFolders: Bool {
+        get { defaults.object(forKey: "springsFolders") as? Bool ?? true }
+        set { set(newValue, "springsFolders") }
+    }
+    /// In seconds.
+    var springDelay: Double {
+        get { defaults.object(forKey: "springDelay") as? Double ?? 0.7 }
+        set { set(newValue, "springDelay") }
+    }
     /// Columns in list views, besides the name.
     var columns: Set<SortKey> {
         get { defaults.stringArray(forKey: "columns").map { Set($0.compactMap(SortKey.init)) } ?? [.modified, .size, .kind] }

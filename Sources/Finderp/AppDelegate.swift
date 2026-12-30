@@ -15,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Items to select in windows that are still opening.
     private var toSelect: [String: URL] = [:]
     private lazy var settings = SettingsWindowController(look: look, preferences: preferences)
+    let springs = SpringFolders()
+    private let progress: ProgressWindowController
     private lazy var goTo = GoToFolderController { [weak self] in await self?.go(to: $0) }
 
     init(store: WindowStateStore = WindowStateStore(file: WindowStateStore.defaultFile), commands: FileCommands = .shared,
@@ -23,7 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.commands = commands
         self.look = look
         self.preferences = preferences
+        progress = ProgressWindowController(commands: commands)
         super.init()
+        springs.close = { [weak self] in self?.windows[$0]?.window?.close() }
         NotificationCenter.default.addObserver(self, selector: #selector(filesChanged(_:)), name: .filesDidChange, object: commands)
     }
 
@@ -44,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard commands.mayQuit() else { return .terminateCancel }
         windows.values.forEach { $0.content.renamer.end(commit: true) }
         Task {
             // A name just typed starts its operation a moment from now.
@@ -161,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// `icon` is where the window should appear to come from.
-    func openFolder(_ folder: URL, from icon: CGRect? = nil, select item: URL? = nil) {
+    func openFolder(_ folder: URL, from icon: CGRect? = nil, select item: URL? = nil, isSpring: Bool = false) {
         let id = folder.standardizedFileURL.path
         if let existing = windows[id] {
             if let item {
@@ -181,19 +186,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var state: FolderViewState?
             if let known { state = await store.state(for: known) }
             opening.remove(id)
-            show(folder, id: id, state: state, key: key, icon: icon ?? iconFrame(of: folder))
+            // The drag may have gone elsewhere or ended meanwhile.
+            if isSpring, !springs.open.contains(id) { return }
+            show(folder, id: id, state: state, key: key, icon: icon ?? iconFrame(of: folder), isSpring: isSpring)
         }
     }
 
-    private func show(_ folder: URL, id: String, state: FolderViewState?, key: Task<FolderKey?, Never>, icon: CGRect?) {
+    /// Opens a folder during a drag, until the drag goes elsewhere or ends.
+    private func spring(_ folder: URL) {
+        let id = folder.standardizedFileURL.path
+        if let existing = windows[id] {
+            existing.window?.orderFrontRegardless()
+        } else if !opening.contains(id) {
+            springs.add(id)
+            openFolder(folder, isSpring: true)
+        }
+    }
+
+    private func show(_ folder: URL, id: String, state: FolderViewState?, key: Task<FolderKey?, Never>, icon: CGRect?, isSpring: Bool) {
         var state = state ?? FolderViewState(frame: nextFrame())
         state.frame = WindowGeometry.reachable(state.frame, titleHeight: look.skin.metrics.titleBarHeight, screens: NSScreen.screens.map(\.visibleFrame))
         let item = toSelect.removeValue(forKey: id)
-        if item != nil { state.isShaded = false }
+        if item != nil || isSpring { state.isShaded = false }
         let controller = make(folder, state: state, key: key)
         if let item { controller.select([item]) }
         lastOrigin = CGPoint(x: state.frame.minX, y: state.frame.maxY)
-        ZoomRects.run(icon: icon, window: state.frame) { [weak controller] in controller?.window?.makeKeyAndOrderFront(nil) }
+        ZoomRects.run(icon: icon, window: state.frame) { [weak self, weak controller] in
+            guard isSpring else { controller?.window?.makeKeyAndOrderFront(nil); return }
+            // The drag may be from another app, which stays the active one.
+            if self?.windows[id] === controller { controller?.window?.orderFrontRegardless() }
+        }
     }
 
     /// Makes a window without showing it.
@@ -202,8 +224,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = FolderWindowController(folder: folder, state: state, look: look, preferences: preferences, commands: commands)
         controller.onOpen = { [weak self] in self?.open($0) }
         controller.onOpenFolder = { [weak self] in self?.openFolder($0) }
+        controller.onSpring = { [weak self] in self?.spring($0) }
+        controller.onDragEnter = { [weak self] in self?.springs.entered(id) }
+        controller.onReceive = { [weak self] in self?.springs.dropped(on: id) }
         controller.onClose = { [weak self, weak controller] in
             guard let self else { return }
+            springs.remove(id)
             windows[id] = nil
             if let frame = controller?.window?.frame, let icon = iconFrame(of: folder) { ZoomRects.run(icon: icon, window: frame, closing: true) {} }
         }

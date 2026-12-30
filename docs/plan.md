@@ -3,7 +3,7 @@
 Status: **approved by Geoff 2026-12-29.** Stage 1 and the Mac OS 9 look are done.
 **Stage 1b, folder expansion and the list view's look, is done; Geoff
 tried it on 2026-12-30.** See [list-view.md](list-view.md).
-**Stage 2 is under way: see [stage-2.md](stage-2.md).** 2a (the engine) and 2b (commands, renaming, undo, menus) are done; next is 2c.
+**Stage 2 is under way: see [stage-2.md](stage-2.md).** 2a to 2c (engine, commands, copy/paste, drag and drop) are done; next is 2d.
 Written 2026-12-29.
 
 ## What this is and why
@@ -223,7 +223,7 @@ you left it, and it looks right beside the Mac OS 9 screenshot.
    move within a volume, copy across volumes, Option copies, Cmd moves,
    spring-loaded folders.
 4. Right-click menus, kept simple. Contents approved by Geoff 2026-12-30:
-   - File or folder: Open, Open With, Get Info, Quick Look, Rename,
+   - File or folder: Open, Open With, Get Info, Quick Look, Copy, Rename,
      Duplicate, Make Alias, Label, Move to Trash.
    - Empty space: New Folder, Paste, View, Get Info.
    - No Share or Services.

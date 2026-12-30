@@ -15,12 +15,44 @@ protocol FolderContent: NSViewController {
     /// Edits an item's name in place. `typed` is an earlier attempt to carry on from.
     func beginRenaming(_ url: URL, typed: String?)
     func scrollToSelection()
+    /// Decides about drags over this view.
+    var drop: DropHandler? { get set }
+    /// The folder a drag is over, if it is one of the items here.
+    var dropTarget: URL? { get set }
+    /// Called with items dragged to the Trash in the Dock, which leaves the moving to us.
+    var onTrash: (([URL]) -> Void)? { get set }
+    func dragBegan(_ urls: [URL])
+    func dragEnded(_ operation: NSDragOperation)
     /// Where an item's icon is on screen, or nil if it cannot be seen.
     func iconFrame(for url: URL) -> CGRect?
     func show(_ tree: FolderTree)
     func appearanceChanged()
     /// Redraws folder icons after a window opens or closes.
     func openFoldersChanged()
+}
+
+extension NSDragOperation {
+    /// What another app may do with items dragged from here.
+    static let offered: NSDragOperation = [.copy, .move, .generic, .link, .delete]
+}
+
+extension NSDraggingItem {
+    /// Drags a picture of one part of a cell, starting from where it is.
+    @MainActor func show(_ cell: NSView, only part: CGRect?, in view: NSView) {
+        guard let part, !part.isEmpty, let picture = cell.bitmapImageRepForCachingDisplay(in: part) else { return }
+        guard let context = NSGraphicsContext(bitmapImageRep: picture)?.cgContext else { return }
+        // AppKit has already hidden the icons being dragged, so `cacheDisplay`
+        // would leave them out. This draws the right way up.
+        context.translateBy(x: -part.minX, y: part.maxY)
+        context.scaleBy(x: 1, y: -1)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        cell.draw(part)
+        NSGraphicsContext.restoreGraphicsState()
+        let image = NSImage(size: part.size)
+        image.addRepresentation(picture)
+        setDraggingFrame(view.convert(part, from: cell), contents: image)
+    }
 }
 
 extension NSResponder {

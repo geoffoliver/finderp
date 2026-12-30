@@ -30,19 +30,39 @@ final class FileCommands {
     var tell: @MainActor (_ message: String, _ info: String) -> Void = FileCommands.showAlert
     var confirm: @MainActor (_ message: String, _ info: String, _ button: String) -> Bool = FileCommands.askAlert
 
+    var ask: @MainActor (ConflictQuestion) async -> ConflictAnswer = { await ConflictWindowController($0).ask() }
+    /// Where Copy and Paste keep files.
+    var pasteboard = NSPasteboard.general
+    /// How long an operation runs before its progress is shown.
+    var progressDelay = Duration.seconds(1)
+    /// Called when a job is first shown, makes progress, or ends.
+    var onJobsChange: (() -> Void)?
+
     private let queue: FileOperationQueue
+    private var jobs: [FileJob] = []
     private var undoable: [UndoRecord] = []
     private var redoable: [UndoRecord] = []
-    private var running = 0
+    private var isUndoing = false
     private var finishing: [CheckedContinuation<Void, Never>] = []
 
     init(queue: FileOperationQueue) { self.queue = queue }
 
-    var isRunning: Bool { running > 0 }
+    var isRunning: Bool { !jobs.isEmpty }
+    var shownJobs: [FileJob] { jobs.filter(\.isShown) }
 
     /// Waits until nothing is running, so that quitting cannot interrupt a change.
     func finish() async {
         if isRunning { await withCheckedContinuation { finishing.append($0) } }
+    }
+
+    /// Asks before stopping anything that could take long. If this returns
+    /// true, wait for `finish` before quitting.
+    func mayQuit() -> Bool {
+        let long = jobs.filter(\.operation.canTakeLong)
+        guard !long.isEmpty else { return true }
+        guard confirm("Finderp is still working on files.", "If you quit now, it stops. Files already finished stay as they are, and the rest are left alone.", "Stop and Quit") else { return false }
+        long.forEach { $0.stop() }
+        return true
     }
 
     @discardableResult
@@ -66,15 +86,19 @@ final class FileCommands {
 
     var undoTitle: String? { undoable.last.map { "Undo " + $0.action.title } }
     var redoTitle: String? { redoable.last.map { "Redo " + $0.action.title } }
-    // What was done last is not known until everything has finished.
-    var canUndo: Bool { !isRunning && !undoable.isEmpty }
-    var canRedo: Bool { !isRunning && !redoable.isEmpty }
+    // An operation too short to be shown could finish at any moment, and so be
+    // what Undo means. A long one can be stopped instead, and does not count.
+    private var isSettled: Bool { !isUndoing && jobs.allSatisfy(\.isShown) }
+    var canUndo: Bool { isSettled && !undoable.isEmpty }
+    var canRedo: Bool { isSettled && !redoable.isEmpty }
 
     /// Nil if there is nothing to undo now.
     @discardableResult
     func undo() async -> FileOperationResult? {
         guard canUndo, let record = undoable.popLast() else { return nil }
+        isUndoing = true
         let result = await perform(.undo(record))
+        isUndoing = false
         if let reverse = result.undo { redoable.append(reverse) }
         explain(result, .undo(record))
         return result
@@ -83,7 +107,9 @@ final class FileCommands {
     @discardableResult
     func redo() async -> FileOperationResult? {
         guard canRedo, let record = redoable.popLast() else { return nil }
+        isUndoing = true
         let result = await perform(.undo(record))
+        isUndoing = false
         if let reverse = result.undo { undoable.append(reverse) }
         explain(result, .undo(record))
         return result
@@ -92,9 +118,36 @@ final class FileCommands {
     // MARK: Running
 
     private func perform(_ operation: FileOperation) async -> FileOperationResult {
-        running += 1
-        let result = await queue.run(operation)
-        running -= 1
+        let job = FileJob(operation)
+        jobs.append(job)
+        let showing = Task { [progressDelay] in
+            try? await Task.sleep(for: progressDelay)
+            guard !Task.isCancelled else { return }
+            job.isShown = true
+            onJobsChange?()
+        }
+        let hasMore = operation.itemCount > 1
+        let task = Task { [queue] in
+            await queue.run(operation, onProgress: { progress in
+                // Unlike tasks, these are sure to arrive in order.
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        job.progress = progress
+                        if job.isShown { self.onJobsChange?() }
+                    }
+                }
+            }, onConflict: { conflict in
+                // Read here, away from the main thread.
+                let question = ConflictQuestion(conflict: conflict, source: try? FileItem(url: conflict.source),
+                                                existing: try? FileItem(url: conflict.existing), hasMore: hasMore)
+                return await self.ask(question)
+            })
+        }
+        job.cancel = { task.cancel() }
+        let result = await task.value
+        showing.cancel()
+        jobs.removeAll { $0 === job }
+        if job.isShown { onJobsChange?() }
         let change = Change(folders: result.foldersToRead, relocations: result.relocations)
         NotificationCenter.default.post(name: .filesDidChange, object: self, userInfo: ["change": change])
         if !isRunning {
@@ -141,7 +194,7 @@ final class FileCommands {
     }
 }
 
-private extension UndoRecord.Action {
+extension UndoRecord.Action {
     var title: String {
         switch self {
         case .copy: "Copy"

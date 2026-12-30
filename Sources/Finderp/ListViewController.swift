@@ -4,6 +4,8 @@ import FinderpSkin
 
 final class ListViewController: NSViewController, FolderContent, NSOutlineViewDataSource, NSOutlineViewDelegate {
     var onOpen: (([FileItem]) -> Void)?
+    var contextMenu: ((Bool) -> NSMenu)?
+    let renamer: Renamer
     var onSort: ((FolderSort) -> Void)?
     var onColumnsChange: (() -> Void)?
 
@@ -22,6 +24,7 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
     init(look: SkinAppearance, preferences: Preferences, sort: FolderSort, columnWidths: [String: Double]?) {
         self.look = look
         self.preferences = preferences
+        renamer = Renamer(look: look)
         super.init(nibName: nil, bundle: nil)
         for column in Self.columns {
             let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.key.rawValue))
@@ -70,6 +73,9 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
         table.onExpand = { [weak self] nodes, expand, deep in
             if expand { self?.tree?.expand(nodes, deep: deep) } else { self?.tree?.collapse(nodes, deep: deep) }
         }
+        table.contextMenu = { [weak self] in self?.contextMenu?($0) }
+        table.willClick = { [weak self] in self?.renamer.end(commit: true) }
+        renamer.onChange = { [weak self] in self?.markRenamed() }
         let scroll = SkinnedScrollView(document: table, look: look)
         scroll.backgroundColor = look.skin.palette.list
         view = scroll
@@ -99,6 +105,29 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
         }
     }
 
+    func scrollToSelection() { if let row = table.selectedRowIndexes.first { table.scrollRowToVisible(row) } }
+
+    // MARK: Renaming
+
+    func beginRenaming(_ url: URL, typed: String?) {
+        if let place = namePlace(url) { renamer.begin(url, typed: typed, in: table, centered: false, place: place) }
+    }
+
+    private func namePlace(_ url: URL) -> CGRect? {
+        guard let row = (0..<table.numberOfRows).first(where: { table.node(at: $0)?.item?.url == url }), let node = table.node(at: row) else { return nil }
+        let cell = table.frameOfCell(atColumn: 0, row: row), start = ListLayout(depth: node.depth, height: cell.height).text
+        return CGRect(x: cell.minX + start, y: cell.minY, width: max(0, cell.width - start), height: cell.height - 1)
+    }
+
+    private func markRenamed() {
+        let name = table.column(withIdentifier: NSUserInterfaceItemIdentifier(SortKey.name.rawValue))
+        table.enumerateAvailableRowViews { _, row in
+            (table.view(atColumn: name, row: row, makeIfNecessary: false) as? ListCellView)?.hidesName = isRenamed(table.node(at: row))
+        }
+    }
+
+    private func isRenamed(_ node: FolderTree.Node?) -> Bool { renamer.url != nil && node?.item?.url == renamer.url }
+
     func iconFrame(for url: URL) -> CGRect? {
         let path = url.standardizedFileURL.path
         guard let row = (0..<table.numberOfRows).first(where: { table.node(at: $0)?.item?.url.standardizedFileURL.path == path }),
@@ -124,6 +153,7 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
         isMatching = false
         selectedURLs = selection
         if let anchor { scroll(anchor) }
+        if let url = renamer.url { renamer.reposition(namePlace(url)) }
     }
 
     private func topItem() -> (node: FolderTree.Node, offset: CGFloat)? {
@@ -167,6 +197,7 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
         table.reloadData()
         selectedURLs = selection
         redraw()
+        if let url = renamer.url { renamer.reposition(namePlace(url)) }
     }
 
     func openFoldersChanged() {
@@ -200,6 +231,7 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
         let cell = view.makeView(withIdentifier: id, owner: nil) as? ListCellView ?? ListCellView()
         cell.identifier = id
         cell.show(node, key: SortKey(rawValue: id.rawValue) ?? .name, look: look, relativeDates: preferences.usesRelativeDates)
+        cell.hidesName = id.rawValue == SortKey.name.rawValue && isRenamed(node)
         return cell
     }
 
@@ -250,6 +282,8 @@ struct ListLayout {
 /// Leaves drawing to the skin, and expanding to `FolderTree`.
 final class ListOutlineView: NSOutlineView {
     var look: SkinAppearance?
+    var contextMenu: (Bool) -> NSMenu? = { _ in nil }
+    var willClick: () -> Void = {}
     var onExpand: ((_ nodes: [FolderTree.Node], _ expand: Bool, _ deep: Bool) -> Void)?
 
     func node(at row: Int) -> FolderTree.Node? { row >= 0 && row < numberOfRows ? item(atRow: row) as? FolderTree.Node : nil }
@@ -277,7 +311,20 @@ final class ListOutlineView: NSOutlineView {
         return rect(ofColumn: column).intersection(rect(ofRow: row))
     }
 
+    override func menu(for event: NSEvent) -> NSMenu? {
+        willClick()
+        window?.makeFirstResponder(self)
+        let row = row(at: convert(event.locationInWindow, from: nil))
+        guard node(at: row)?.item != nil else {
+            deselectAll(nil)
+            return contextMenu(false)
+        }
+        if !selectedRowIndexes.contains(row) { selectRowIndexes([row], byExtendingSelection: false) }
+        return contextMenu(true)
+    }
+
     override func mouseDown(with event: NSEvent) {
+        willClick()
         let point = convert(event.locationInWindow, from: nil)
         if let node = node(at: row(at: point)), node.isExpandable, column(at: point) == 0,
            ListLayout.clickable.contains(point.x) {
@@ -289,6 +336,7 @@ final class ListOutlineView: NSOutlineView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if event.isPlainReturn { return renameByKey() }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         guard modifiers.isSubset(of: .option), let key = event.specialKey, key == .leftArrow || key == .rightArrow else { return super.keyDown(with: event) }
         let folders = selectedRowIndexes.compactMap { node(at: $0) }.filter(\.isExpandable)
@@ -310,6 +358,7 @@ final class SkinnedRowView: NSTableRowView {
     override func drawBackground(in dirtyRect: NSRect) {
         look.skin.drawListBackground(in: bounds, sorted: (superview as? ListOutlineView)?.sortedColumn, rowLine: bounds.maxY - 1)
     }
+    override func menu(for event: NSEvent) -> NSMenu? { superview?.menu(for: event) }
     // The cell marks its icon and name instead.
     override func drawSelection(in dirtyRect: NSRect) {}
 }
@@ -341,6 +390,8 @@ final class ListCellView: NSView {
     private var look: SkinAppearance?
     private var icon: NSImage?
     private var text = ""
+    /// True while the name is being edited on top.
+    var hidesName = false { didSet { if hidesName != oldValue { needsDisplay = true } } }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -349,6 +400,8 @@ final class ListCellView: NSView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
+
+    override func menu(for event: NSEvent) -> NSMenu? { superview?.menu(for: event) }
 
     func show(_ node: FolderTree.Node, key: SortKey, look: SkinAppearance, relativeDates: Bool) {
         self.node = node
@@ -384,6 +437,7 @@ final class ListCellView: NSView {
         let start = key == .name ? layout.text : 6
         if key == .name, node.isExpandable { look.skin.drawTriangle(in: layout.triangle, expanded: node.isExpanded) }
         icon?.drawIcon(in: layout.icon, selected: selected)
+        if hidesName { return }
         // As in Mac OS 9, a selected name is cut out of its box, showing the row.
         let isCut = selected && key == .name
         let row = (superview?.superview as? ListOutlineView)?.sort.key == .name ? p.listSorted : p.list

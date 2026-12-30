@@ -32,10 +32,20 @@ enum MainMenu {
         ])
         _ = menu("File", [
             item("New Window", #selector(AppDelegate.newWindow(_:)), "n"),
+            item("New Folder", #selector(Folder.newFolder(_:)), "n", [.command, .shift]),
             item("Open", #selector(Folder.openSelection(_:)), "o"),
-            item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
+            item("Close Window", #selector(NSWindow.performClose(_:)), "w"), .separator(),
+            item("Rename", #selector(Folder.renameSelection(_:)), "\r", []),
+            item("Duplicate", #selector(Folder.duplicateSelection(_:)), "d"),
+            item("Make Alias", #selector(Folder.makeAlias(_:)), "a", [.command, .control]), .separator(),
+            item("Move to Trash", #selector(Folder.moveToTrash(_:)), "\u{8}"),
         ])
-        _ = menu("Edit", [item("Select All", #selector(NSResponder.selectAll(_:)), "a")])
+        // Cut, Copy and Paste are for text until Finderp can copy files.
+        _ = menu("Edit", [
+            item("Undo", #selector(ClassicWindow.undo(_:)), "z"), item("Redo", #selector(ClassicWindow.redo(_:)), "z", [.command, .shift]), .separator(),
+            item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"), item("Paste", #selector(NSText.paste(_:)), "v"),
+            item("Select All", #selector(NSResponder.selectAll(_:)), "a"),
+        ])
         _ = menu("View", [
             item("as Icons", #selector(Folder.viewAsIcons(_:)), "1"),
             item("as List", #selector(Folder.viewAsList(_:)), "2"), .separator(),
@@ -55,7 +65,8 @@ enum MainMenu {
             place("Computer", FolderPath.computer, "c"), place("Home", home, "h"),
             place("Applications", URL(fileURLWithPath: "/Applications"), "a"),
             place("Desktop", home.appending(path: "Desktop"), "d"), place("Documents", home.appending(path: "Documents"), "o"),
-            item("Downloads", #selector(AppDelegate.goToPlace(_:)), "l", [.command, .option], home.appending(path: "Downloads")),
+            item("Downloads", #selector(AppDelegate.goToPlace(_:)), "l", [.command, .option], home.appending(path: "Downloads")), .separator(),
+            item("Go to Folder…", #selector(AppDelegate.goToFolder(_:)), "g", [.command, .shift]),
         ])
         NSApp.windowsMenu = menu("Window", [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),

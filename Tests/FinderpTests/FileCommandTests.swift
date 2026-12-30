@@ -1,0 +1,431 @@
+import AppKit
+import Testing
+@testable import Finderp
+@testable import FinderpCore
+import FinderpSkin
+
+/// Uses real windows, and changes real files, but only in a temporary folder
+/// that has a Trash of its own.
+extension WindowTests { @MainActor @Suite(.serialized) final class FileCommandTests {
+    let base: URL, folder: URL, trash: URL
+    let look = SkinAppearance(defaults: UserDefaults(suiteName: "FinderpTests-\(UUID())")!)
+    let preferences = Preferences(defaults: UserDefaults(suiteName: "FinderpTests-\(UUID())")!)
+    let commands: FileCommands
+    var told: [String] = []
+    var open: [NSWindowController] = []
+
+    init() throws {
+        _ = NSApplication.shared
+        if NSApp.windowsMenu == nil { NSApp.mainMenu = MainMenu.build() }
+        base = FileManager.default.temporaryDirectory.appendingPathComponent("FinderpTests-\(UUID().uuidString)").resolvingSymlinksInPath()
+        folder = base.appendingPathComponent("Sample")
+        trash = base.appendingPathComponent("Trash")
+        for name in ["Sample/Alpha", "Sample/Beta", "Trash"] {
+            try FileManager.default.createDirectory(at: base.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        for name in ["one.txt", "two.txt", "Alpha/inner"] { try Data("text".utf8).write(to: folder.appendingPathComponent(name)) }
+        commands = Self.commands(trash: trash)
+        commands.tell = { [weak self] message, _ in self?.told.append(message) }
+        commands.confirm = { message, _, _ in Issue.record("asked: \(message)"); return false }
+    }
+
+    deinit { try? FileManager.default.removeItem(at: base) }
+
+    static func commands(trash: URL?) -> FileCommands {
+        FileCommands(queue: FileOperationQueue(trash: TrashCan(
+            move: { url in
+                guard let trash else { throw CocoaError(.featureUnsupported) }
+                let new = trash.appendingPathComponent(UUID().uuidString)
+                try FileManager.default.moveItem(at: url, to: new)
+                return new
+            },
+            exists: { _ in trash != nil })))
+    }
+
+    func wait(_ what: Comment, _ condition: () -> Bool) async throws {
+        for _ in 0..<500 { if condition() { return }; try await Task.sleep(for: .milliseconds(10)) }
+        Issue.record(what)
+    }
+    func find<T: NSView>(_ type: T.Type, in view: NSView?) -> T? {
+        guard let view else { return nil }
+        if let match = view as? T { return match }
+        for sub in view.subviews { if let match = find(type, in: sub) { return match } }
+        return nil
+    }
+    func status(_ c: FolderWindowController) -> FolderContainerView.Status? { find(FolderContainerView.self, in: c.window?.contentView)?.status }
+
+    func show(_ mode: ViewMode, _ url: URL? = nil, count: Int = 4) async throws -> FolderWindowController {
+        let state = FolderViewState(frame: CGRect(x: 120, y: 200, width: 520, height: 320), viewMode: mode)
+        let c = FolderWindowController(folder: url ?? folder, state: state, look: look, preferences: preferences, commands: commands)
+        open.append(c)
+        c.window?.orderFront(nil)
+        try await wait("folder never loaded") { self.status(c) == .items(count) }
+        return c
+    }
+    func finish() { open.forEach { $0.window?.close() } }
+
+    func select(_ names: String..., in c: FolderWindowController) { c.content.selectedURLs = Set(c.tree.visibleNodes.compactMap(\.item).filter { names.contains($0.name) }.map(\.url)) }
+    func selected(_ c: FolderWindowController) -> [String] { c.content.selectedURLs.map(\.lastPathComponent).sorted() }
+    func names(_ c: FolderWindowController) -> [String] { c.tree.root.items.map(\.url.lastPathComponent).sorted() }
+    func disk(_ path: String = "Sample") throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: base.appendingPathComponent(path).path).sorted() }
+    func editor(_ c: FolderWindowController) -> NameEditor? { find(NameEditor.self, in: c.window?.contentView) }
+    func editing(_ c: FolderWindowController) throws -> NSTextView { try #require(c.window?.firstResponder as? NSTextView) }
+    func isEnabled(_ action: Selector, _ c: FolderWindowController) -> Bool { c.validateMenuItem(NSMenuItem(title: "", action: action, keyEquivalent: "")) }
+    func key(_ text: String, _ modifiers: NSEvent.ModifierFlags = [], code: UInt16 = 0, _ c: FolderWindowController) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
+                                      windowNumber: c.window!.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
+    }
+
+    // MARK: Commands
+
+    @Test(arguments: [ViewMode.icons, .list]) func aNewFolderIsSelectedAndReadyToName(mode: ViewMode) async throws {
+        let c = try await show(mode)
+        c.newFolder(nil)
+        try await wait("no editor") { self.editor(c) != nil }
+        #expect(selected(c) == ["untitled folder"])
+        let text = try editing(c)
+        #expect(text.string == "untitled folder" && text.selectedRange().length == 15)
+        text.insertText("Gamma", replacementRange: text.selectedRange())
+        text.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        try await wait("not renamed") { self.names(c).contains("Gamma") }
+        #expect(try disk() == ["Alpha", "Beta", "Gamma", "one.txt", "two.txt"])
+        try await wait("not selected") { self.selected(c) == ["Gamma"] }
+        #expect(c.window?.firstResponder === c.content.focusView)
+        finish()
+    }
+
+    @Test func duplicatesAndAliasesAreSelected() async throws {
+        let c = try await show(.icons)
+        select("one.txt", "two.txt", in: c)
+        c.duplicateSelection(nil)
+        try await wait("not selected") { self.selected(c) == ["one copy.txt", "two copy.txt"] }
+        select("Alpha", in: c)
+        c.makeAlias(nil)
+        try await wait("not selected") { self.selected(c) == ["Alpha alias"] }
+        #expect(told.isEmpty)
+        finish()
+    }
+
+    @Test func trashUndoAndRedo() async throws {
+        let c = try await show(.list)
+        select("one.txt", "Beta", in: c)
+        c.moveToTrash(nil)
+        try await wait("still listed") { self.names(c) == ["Alpha", "two.txt"] && self.commands.canUndo }
+        #expect(try disk("Trash").count == 2)
+        #expect(commands.undoTitle == "Undo Move to Trash" && commands.redoTitle == nil)
+        c.undoFiles()
+        try await wait("not put back") { self.selected(c) == ["Beta", "one.txt"] && self.commands.canRedo }
+        #expect(commands.undoTitle == nil && commands.redoTitle == "Redo Move to Trash")
+        c.redoFiles()
+        try await wait("still listed") { self.names(c) == ["Alpha", "two.txt"] && self.commands.canUndo }
+        #expect(commands.undoTitle == "Undo Move to Trash" && commands.redoTitle == nil)
+        finish()
+    }
+
+    @Test func somethingNewForgetsRedo() async throws {
+        _ = await commands.run(.newFolder(in: folder))
+        _ = await commands.undo()
+        #expect(commands.redoTitle == "Redo New Folder")
+        _ = await commands.run(.duplicate([folder.appendingPathComponent("one.txt")]))
+        #expect(commands.redoTitle == nil && commands.undoTitle == "Undo Duplicate")
+    }
+
+    @Test func undoWaitsForNothingElseToBeRunning() async throws {
+        let hold = DispatchSemaphore(value: 0)
+        let commands = FileCommands(queue: FileOperationQueue(trash: TrashCan(move: { _ in hold.wait(); return nil }, exists: { _ in true })))
+        _ = await commands.run(.newFolder(in: folder))
+        #expect(commands.canUndo)
+        let slow = Task { await commands.run(.trash([folder.appendingPathComponent("one.txt")])) }
+        try await wait("never started") { commands.isRunning }
+        #expect(!commands.canUndo)
+        #expect(await commands.undo() == nil)
+        // Quitting waits too.
+        var finished = false
+        let quitting = Task { await commands.finish(); finished = true }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!finished)
+        hold.signal()
+        _ = await slow.value
+        await quitting.value
+        #expect(commands.canUndo)
+    }
+
+    @Test(arguments: [true, false]) func deletingForGoodIsAskedFirst(agree: Bool) async throws {
+        let commands = Self.commands(trash: nil)
+        var asked: [String] = []
+        commands.confirm = { message, _, _ in asked.append(message); return agree }
+        commands.tell = { message, _ in Issue.record("\(message)") }
+        _ = await commands.run(.trash([folder.appendingPathComponent("one.txt")]))
+        #expect(asked == ["“one.txt” will be deleted immediately."])
+        #expect(try disk().contains("one.txt") == !agree)
+        #expect(commands.undoTitle == nil)
+    }
+
+    @Test func failuresAreExplained() async throws {
+        _ = await commands.run(.trash([folder.appendingPathComponent("gone")]))
+        #expect(told == ["“gone” can’t be found. It may have been moved or deleted."])
+        _ = await commands.run(.trash(["gone", "lost"].map(folder.appendingPathComponent)))
+        #expect(told.last == "2 items could not be moved to the Trash.")
+    }
+
+    // MARK: Renaming
+
+    @Test(arguments: [ViewMode.icons, .list]) func renamingSelectsTheNameWithoutItsExtension(mode: ViewMode) async throws {
+        let c = try await show(mode)
+        select("one.txt", in: c)
+        c.renameSelection(nil)
+        let text = try editing(c)
+        #expect(text.string == "one.txt" && text.selectedRange() == NSRange(location: 0, length: 3))
+        try await WindowTests.snapshot(c, "renaming-\(mode)")
+        text.insertText("three", replacementRange: text.selectedRange())
+        text.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        try await wait("not renamed") { self.selected(c) == ["three.txt"] }
+        #expect(try disk() == ["Alpha", "Beta", "three.txt", "two.txt"])
+        #expect(editor(c) == nil)
+        finish()
+    }
+
+    @Test func escapeKeepsTheOldName() async throws {
+        let c = try await show(.icons)
+        select("one.txt", in: c)
+        c.renameSelection(nil)
+        let text = try editing(c)
+        text.insertText("three", replacementRange: text.selectedRange())
+        text.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        try await wait("editor left") { self.editor(c) == nil }
+        #expect(c.window?.firstResponder === c.content.focusView)
+        #expect(!commands.isRunning && commands.undoTitle == nil)
+        #expect(try disk().contains("one.txt"))
+        finish()
+    }
+
+    @Test func clickingElsewhereKeepsWhatWasTyped() async throws {
+        let c = try await show(.list)
+        select("one.txt", in: c)
+        c.renameSelection(nil)
+        let text = try editing(c)
+        text.insertText("three", replacementRange: text.selectedRange())
+        c.window?.makeFirstResponder(c.content.focusView)
+        try await wait("not renamed") { self.names(c).contains("three.txt") }
+        try await wait("editor left") { self.editor(c) == nil }
+        finish()
+    }
+
+    @Test func aNameInUseIsExplainedAndCanBeCorrected() async throws {
+        let c = try await show(.icons)
+        select("one.txt", in: c)
+        c.renameSelection(nil)
+        var text = try editing(c)
+        text.insertText("two", replacementRange: text.selectedRange())
+        text.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        try await wait("no explanation") { !self.told.isEmpty }
+        try await wait("not editing again") { self.editor(c) != nil }
+        #expect(told == ["There is already an item named “two.txt” here."])
+        text = try editing(c)
+        #expect(text.string == "two.txt")
+        text.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        #expect(try disk() == ["Alpha", "Beta", "one.txt", "two.txt"])
+        finish()
+    }
+
+    @Test(arguments: [ViewMode.icons, .list]) func aRefreshDoesNotDisturbRenaming(mode: ViewMode) async throws {
+        let c = try await show(mode)
+        select("one.txt", in: c)
+        c.renameSelection(nil)
+        let text = try editing(c), before = try #require(editor(c)).frame
+        text.insertText("half", replacementRange: text.selectedRange())
+        try Data().write(to: folder.appendingPathComponent("a new one"))
+        try await wait("change not noticed") { self.names(c).contains("a new one") }
+        try await wait("left behind") { self.editor(c)?.frame.origin != before.origin }
+        #expect(try editing(c).string == "half.txt")
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("one.txt"))
+        try await wait("still editing") { self.editor(c) == nil }
+        finish()
+    }
+
+    @Test func hiddenExtensionsAreShownWhileRenaming() async throws {
+        var file = folder.appendingPathComponent("one.txt"), values = URLResourceValues()
+        values.hasHiddenExtension = true
+        try file.setResourceValues(values)
+        let c = try await show(.icons)
+        try await wait("extension showing") { c.tree.root.items.contains { $0.name == "one" } }
+        select("one", in: c)
+        c.renameSelection(nil)
+        #expect(try editing(c).string == "one.txt")
+        finish()
+    }
+
+    /// The shortcuts belong to the text while a name is being edited.
+    @Test(arguments: [ViewMode.icons, .list]) func shortcutsActOnTheTextWhileRenaming(mode: ViewMode) async throws {
+        let c = try await show(mode)
+        _ = await commands.run(.duplicate([folder.appendingPathComponent("two.txt")]))
+        try await wait("no copy") { self.names(c).count == 5 }
+        select("one.txt", in: c)
+        c.renameSelection(nil)
+        for action in [#selector(FolderWindowController.moveToTrash(_:)), #selector(FolderWindowController.renameSelection(_:)),
+                       #selector(FolderWindowController.duplicateSelection(_:)), #selector(FolderWindowController.newFolder(_:))] {
+            #expect(!isEnabled(action, c))
+        }
+        let window = try #require(c.window as? ClassicWindow), text = try editing(c)
+        text.insertText("three", replacementRange: text.selectedRange())
+        window.undo(nil)
+        #expect(text.string == "one.txt")
+        window.redo(nil)
+        #expect(text.string == "three.txt")
+        text.setSelectedRange(NSRange(location: 5, length: 0))
+        #expect(window.performKeyEquivalent(with: try key("\u{7F}", .command, code: 51, c)))
+        #expect(text.string == ".txt")
+        #expect(window.performKeyEquivalent(with: try key(" ", code: 49, c)))
+        #expect(text.string == " .txt")
+        #expect(window.performKeyEquivalent(with: try key("\r", code: 36, c)))
+        try await wait("Return did not finish") { self.editor(c) == nil }
+        try await wait("not renamed") { self.names(c).contains(" .txt") }
+        #expect(try disk() == [" .txt", "Alpha", "Beta", "two copy.txt", "two.txt"])
+        finish()
+    }
+
+    @Test func undoInTheWindowReversesFileChanges() async throws {
+        let c = try await show(.icons), window = try #require(c.window as? ClassicWindow)
+        let undo = NSMenuItem(title: "", action: #selector(ClassicWindow.undo(_:)), keyEquivalent: "")
+        #expect(!window.validateMenuItem(undo) && undo.title == "Undo")
+        select("one.txt", in: c)
+        c.duplicateSelection(nil)
+        try await wait("not duplicated") { self.names(c).count == 5 && !self.commands.isRunning }
+        #expect(window.validateMenuItem(undo) && undo.title == "Undo Duplicate")
+        window.undo(nil)
+        try await wait("not undone") { self.names(c).count == 4 }
+        finish()
+    }
+
+    // MARK: Menus
+
+    @Test func commandsNeedTheRightSelection() async throws {
+        let c = try await show(.icons)
+        let one = #selector(FolderWindowController.renameSelection(_:)), any = #selector(FolderWindowController.moveToTrash(_:))
+        #expect(!isEnabled(one, c) && !isEnabled(any, c) && isEnabled(#selector(FolderWindowController.newFolder(_:)), c))
+        select("one.txt", in: c)
+        #expect(isEnabled(one, c) && isEnabled(any, c))
+        select("one.txt", "two.txt", in: c)
+        #expect(!isEnabled(one, c) && isEnabled(any, c))
+        // Nobody should delete what they cannot see.
+        (c.window as? ClassicWindow)?.setShaded(true)
+        #expect(!isEnabled(any, c) && !isEnabled(#selector(FolderWindowController.newFolder(_:)), c))
+        c.moveToTrash(nil)
+        #expect(!commands.isRunning)
+        finish()
+    }
+
+    @Test func disksCannotBeChanged() async throws {
+        let state = FolderViewState(frame: CGRect(x: 120, y: 200, width: 520, height: 320))
+        let c = FolderWindowController(folder: FolderPath.computer, state: state, look: look, preferences: preferences, commands: commands)
+        open.append(c)
+        c.window?.orderFront(nil)
+        try await wait("never loaded") { !c.tree.root.items.isEmpty }
+        c.content.selectedURLs = [try #require(c.tree.root.items.first { $0.url.path == "/" }).url]
+        #expect(!isEnabled(#selector(FolderWindowController.renameSelection(_:)), c) && !isEnabled(#selector(FolderWindowController.moveToTrash(_:)), c))
+        #expect(!isEnabled(#selector(FolderWindowController.newFolder(_:)), c))
+        #expect(c.contextMenu(onItems: true).items.map(\.title) == ["Open"])
+        finish()
+    }
+
+    func rightClick(_ point: CGPoint, in view: NSView, _ c: FolderWindowController) throws -> NSMenu? {
+        let at = view.convert(point, to: nil)
+        let event = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: at, modifierFlags: [], timestamp: 0, windowNumber: c.window!.windowNumber,
+                                                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        let root = try #require(c.window?.contentView)
+        return root.hitTest(root.superview?.convert(at, from: nil) ?? at)?.menu(for: event)
+    }
+
+    @Test(arguments: [ViewMode.icons, .list]) func rightClickMenus(mode: ViewMode) async throws {
+        let c = try await show(mode), view = c.content.focusView
+        c.window?.contentView?.layoutSubtreeIfNeeded()
+        let icon = try #require(c.iconFrame(for: folder.appendingPathComponent("one.txt"))), window = try #require(c.window)
+        let point = view.convert(window.convertPoint(fromScreen: CGPoint(x: icon.midX, y: icon.midY)), from: nil)
+        func titles(_ menu: NSMenu?) -> [String] { menu?.items.filter { !$0.isSeparatorItem }.map(\.title) ?? [] }
+
+        #expect(titles(try rightClick(point, in: view, c)) == ["Open", "Rename", "Duplicate", "Make Alias", "Move to Trash"])
+        #expect(selected(c) == ["one.txt"])
+        select("one.txt", "two.txt", in: c)
+        #expect(titles(try rightClick(point, in: view, c)) == ["Open", "Duplicate", "Make Alias", "Move to Trash"])
+        #expect(selected(c) == ["one.txt", "two.txt"])
+        let empty = CGPoint(x: 200, y: view.bounds.maxY - 10)
+        #expect(titles(try rightClick(empty, in: view, c)) == ["New Folder", "View"])
+        #expect(selected(c).isEmpty)
+        finish()
+    }
+
+    @Test func returnRenames() async throws {
+        for mode in [ViewMode.icons, .list] {
+            let c = try await show(mode)
+            select("one.txt", in: c)
+            c.content.focusView.keyDown(with: try key("\r", code: 36, c))
+            #expect(editor(c) != nil)
+        }
+        finish()
+    }
+
+    @Test func shortcutsInTheMenuBar() throws {
+        let items = NSApp.mainMenu!.items.flatMap { $0.submenu?.items ?? [] }
+        func shortcut(_ title: String) throws -> String {
+            let item = try #require(items.first { $0.title == title }, "\(title)"), m = item.keyEquivalentModifierMask
+            return (m.contains(.control) ? "ctrl " : "") + (m.contains(.shift) ? "shift " : "") + (m.contains(.command) ? "cmd " : "") + item.keyEquivalent
+        }
+        #expect(try shortcut("New Folder") == "shift cmd n")
+        #expect(try shortcut("Rename") == "\r")
+        #expect(try shortcut("Duplicate") == "cmd d")
+        #expect(try shortcut("Make Alias") == "ctrl cmd a")
+        #expect(try shortcut("Move to Trash") == "cmd \u{8}")
+        #expect(items.contains { $0.action == #selector(ClassicWindow.undo(_:)) && $0.keyEquivalent == "z" })
+        #expect(items.contains { $0.action == #selector(ClassicWindow.redo(_:)) && $0.keyEquivalentModifierMask == [.command, .shift] })
+        #expect(try shortcut("Go to Folder…") == "shift cmd g")
+    }
+
+    // MARK: The whole app
+
+    func app() -> AppDelegate {
+        AppDelegate(store: WindowStateStore(file: base.appendingPathComponent("state.json")), commands: commands, look: look, preferences: preferences)
+    }
+
+    @Test func windowsFollowRenamedFoldersAndCloseWhenTrashed() async throws {
+        let app = app(), alpha = folder.appendingPathComponent("Alpha")
+        app.openFolder(alpha)
+        try await wait("never opened") { app.windows[alpha.path]?.tree.root.phase == .loaded }
+        let frame = CGRect(x: 200, y: 150, width: 400, height: 300)
+        app.windows[alpha.path]?.window?.setFrame(frame, display: false)
+        app.windows[alpha.path]?.viewAsList(nil)
+        _ = await commands.run(.rename(alpha, to: "Omega"))
+        let omega = folder.appendingPathComponent("Omega")
+        #expect(app.windows.keys.sorted() == [omega.path])
+        let window = try #require(app.windows[omega.path]?.window)
+        #expect(window.title == "Omega" && window.frame == frame && window.isVisible)
+        try await wait("empty") { app.windows[omega.path]?.tree.root.items.map(\.name) == ["inner"] }
+        #expect(find(ListOutlineView.self, in: window.contentView) != nil)
+        _ = await commands.run(.trash([omega]))
+        #expect(app.windows.isEmpty)
+    }
+
+    @Test func goingToAFileShowsItInItsFolder() async throws {
+        let app = app()
+        #expect(await app.go(to: folder.appendingPathComponent("one.txt").path) == nil)
+        try await wait("not selected") { app.windows[self.folder.path].map(self.selected) == ["one.txt"] }
+        // The window is already open this time.
+        #expect(await app.go(to: folder.appendingPathComponent("two.txt").path) == nil)
+        try await wait("not selected") { app.windows[self.folder.path].map(self.selected) == ["two.txt"] }
+        #expect(await app.go(to: "/nonexistent/finderp") == "There is nothing at “/nonexistent/finderp”.")
+        app.windows.values.forEach { $0.window?.close() }
+    }
+
+    @Test func goToFolderKeepsWhatWasTypedWhenNothingIsThere() async throws {
+        var asked: [String] = [], reply: String? = "There is nothing there."
+        let c = GoToFolderController { asked.append($0); return reply }
+        c.showWindow(nil)
+        c.field.stringValue = "~/nowhere"
+        c.go(nil)
+        try await wait("no message") { c.message.stringValue == "There is nothing there." }
+        #expect(c.field.stringValue == "~/nowhere" && c.window?.isVisible == true)
+        reply = nil
+        c.go(nil)
+        try await wait("still open") { c.window?.isVisible == false }
+        #expect(asked == ["~/nowhere", "~/nowhere"])
+    }
+} }

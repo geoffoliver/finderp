@@ -30,6 +30,33 @@ public struct UndoRecord: Sendable, Equatable {
     public let action: Action
     /// In the order they were recorded. Reverse them from the end.
     let steps: [Step]
+
+    public struct Relocation: Sendable, Equatable {
+        public let old: URL
+        /// Nil if the item is now in the Trash.
+        public let new: URL?
+    }
+
+    /// Items that are no longer where they were.
+    public var relocations: [Relocation] {
+        steps.compactMap { step in
+            switch step {
+            case .move(let now, let before): Relocation(old: before, new: now)
+            case .restore(_, let before): Relocation(old: before, new: nil)
+            case .remove: nil
+            }
+        }
+    }
+
+    /// Paths of the folders whose contents changed, apart from the Trash.
+    public var folders: Set<String> {
+        Set(steps.flatMap { step in
+            switch step {
+            case .move(let now, let before): [now, before]
+            case .restore(_, let url), .remove(let url): [url]
+            }
+        }.map { $0.deletingLastPathComponent().standardizedFileURL.path })
+    }
 }
 
 public struct FileOperationResult: Sendable, Equatable {
@@ -44,11 +71,24 @@ public struct FileOperationResult: Sendable, Equatable {
     public var failures: [Failure] = []
     /// Left alone because their disk has no Trash.
     public var withoutTrash: [URL] = []
+    /// Gone for good.
+    public var deleted: [URL] = []
     public var wasCancelled = false
     /// Covers what was done, even if some of it failed.
     public var undo: UndoRecord?
 
     public init() {}
+
+    /// Items that are no longer where they were.
+    public var relocations: [UndoRecord.Relocation] {
+        (undo?.relocations ?? []) + deleted.map { UndoRecord.Relocation(old: $0, new: nil) }
+    }
+
+    /// Paths of folders worth reading again. A failure can mean a window was
+    /// out of date, so those count too.
+    public var foldersToRead: Set<String> {
+        (undo?.folders ?? []).union((deleted + failures.map(\.url)).map { $0.deletingLastPathComponent().standardizedFileURL.path })
+    }
 }
 
 /// `completedBytes` covers only what has to be copied.

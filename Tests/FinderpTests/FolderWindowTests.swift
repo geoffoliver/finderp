@@ -49,15 +49,7 @@ extension WindowTests { @MainActor @Suite(.serialized) final class FolderWindowT
     }
     func status(_ c: FolderWindowController) -> FolderContainerView.Status? { find(FolderContainerView.self, in: c.window?.contentView)?.status }
 
-    func snapshot(_ c: NSWindowController, _ name: String) async throws {
-        guard let out = ProcessInfo.processInfo.environment["FINDERP_SNAPSHOTS"], let view = c.window?.contentView else { return }
-        // Lets icons arrive.
-        try await Task.sleep(for: .milliseconds(700))
-        view.layoutSubtreeIfNeeded()
-        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: rep)
-        try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out).appendingPathComponent(name + ".png"))
-    }
+    func snapshot(_ c: NSWindowController, _ name: String) async throws { try await WindowTests.snapshot(c, name) }
 
     func finish() { open.forEach { $0.window?.close() } }
 

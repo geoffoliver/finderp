@@ -3,8 +3,8 @@
 Expands Stage 2 of [plan.md](plan.md), which stays the authority on behaviour.
 Stage 2 is approved. Tests are written before the code they cover.
 
-**Status: 2a is built and tested (2026-12-30). Nothing in the app calls it yet,
-so Finderp looks and behaves as before. Next is 2b.**
+**Status: 2a and 2b are built and tested (2026-12-30). 2b still needs trying by
+hand: see [Try by hand](#try-by-hand). Next is 2c.**
 
 ## Pieces
 
@@ -48,7 +48,7 @@ with the file selected. If nothing is there, it says so and keeps what was typed
 The path is checked off the main thread, because it could be on a server.
 
 While a name is being edited, Cmd-Z, Cmd-C, Cmd-V, Cmd-Delete, Return and Space
-belong to the text, not the files. Test this in 2b.
+belong to the text, not the files. `FileCommandTests` checks this.
 
 ## How the engine works
 
@@ -71,6 +71,46 @@ thread and returns a `FileOperationResult`. Cancelling the Swift task cancels it
 - Every change records its reverse. Undoing is itself an operation that can be
   undone, which is Redo. Undoing a copy moves the copy to the Trash.
 
+## How the commands work (2b)
+
+- `FileCommands` is shared by every window. It runs the engine, explains
+  failures, asks before deleting for good, and keeps the undo and redo lists.
+  Its `tell` and `confirm` are replaced in tests.
+- After each operation it posts `.filesDidChange`. Windows read the changed
+  folders again at once, because servers may not report changes. Windows on a
+  renamed folder follow it, windows on a trashed one close, and saved window
+  places and expanded folders follow too.
+- `FolderWindowController.select(_:thenRename:)` waits for new items to be read,
+  then selects them. Choosing something else meanwhile cancels it.
+- `Renamer` and `NameEditor` edit names in both views.
+- Undo goes to `ClassicWindow` first, which gives it to text being edited, or
+  otherwise to the files.
+
+Choices made in 2b, easy to change:
+
+- Undo is unavailable while any operation is running. **2c must revisit this**,
+  or a long copy will block Undo.
+- New Folder always goes in the window's own folder, even in an expanded list.
+- Renaming shows the whole name, including a hidden extension, and selects the
+  part before the extension. An empty name leaves the old one.
+- File commands are off in a collapsed window, where the selection is unseen.
+- Cut, Copy and Paste are in the Edit menu for text only, until 2c.
+- Go to Folder looks for paths without "/" or "~" in the front window's folder.
+- An undo that fails is dropped from the list, after an explanation.
+
+## Try by hand
+
+Not checked in the running app, because the terminal may not control other apps:
+
+1. **Move to Trash, then Undo.** Undo takes the item out of `~/.Trash`, which may
+   need Full Disk Access. If it is refused, say so and point to the setting.
+2. Every shortcut in the 2b row, and Cmd-Delete, Cmd-Z and Space while renaming.
+3. Right-click menus on an icon, a list row and empty space.
+4. Renaming near the edges of a small window, and a very long name.
+
+Question for Geoff: should clicking the name of a selected item, then waiting,
+also start renaming? For now only Return and the menus do.
+
 ## Decisions made while expanding
 
 - Duplicate and Keep Both both give "Name copy", then "Name copy 2". Pasting into
@@ -83,14 +123,14 @@ thread and returns a `FileOperationResult`. Cancelling the Swift task cancels it
 
 ## Watch for in later pieces
 
-- `FileItem.name` may leave out a hidden extension. Renaming must not lose it.
-- Undoing Move to Trash takes items out of `~/.Trash`, which may need Full Disk
-  Access. Check in the real app.
+- Duplicating something large shows no progress and cannot be stopped until 2c.
+- Go to Folder cannot select a hidden file, since hidden files are not listed.
+- Replacing a folder (2c) reports it as gone, so its window closes.
 - Some servers refuse extended attributes. Copies to them may fail (Stage 3).
 
 ## Checking
 
-`scripts/test.sh` runs everything (175 tests, about 25 seconds). The engine's
+`scripts/test.sh` runs everything (209 tests, about 35 seconds). The engine's
 tests touch only their own temporary folders and small disk images, which they
 mount inside those folders. On 2026-12-30, six safety rules were broken on purpose
 in scratch copies (never overwrite, unchanged original, disks inside folders,

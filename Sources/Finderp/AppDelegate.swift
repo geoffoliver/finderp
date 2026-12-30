@@ -4,22 +4,38 @@ import FinderpSkin
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let look = SkinAppearance.shared
-    private let store = WindowStateStore(file: WindowStateStore.defaultFile)
-    private var windows: [String: FolderWindowController] = [:]
+    private let look: SkinAppearance
+    private let preferences: Preferences
+    private let store: WindowStateStore
+    private let commands: FileCommands
+    /// By path.
+    private(set) var windows: [String: FolderWindowController] = [:]
     private var opening: Set<String> = []
     private var lastOrigin: CGPoint?
-    private lazy var settings = SettingsWindowController(look: look, preferences: .shared)
+    /// Items to select in windows that are still opening.
+    private var toSelect: [String: URL] = [:]
+    private lazy var settings = SettingsWindowController(look: look, preferences: preferences)
+    private lazy var goTo = GoToFolderController { [weak self] in await self?.go(to: $0) }
+
+    init(store: WindowStateStore = WindowStateStore(file: WindowStateStore.defaultFile), commands: FileCommands = .shared,
+         look: SkinAppearance = .shared, preferences: Preferences = .shared) {
+        self.store = store
+        self.commands = commands
+        self.look = look
+        self.preferences = preferences
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(filesChanged(_:)), name: .filesDidChange, object: commands)
+    }
 
     func applicationWillFinishLaunching(_ notification: Notification) { NSApp.mainMenu = MainMenu.build() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if windows.isEmpty && opening.isEmpty { openFolder(Preferences.shared.newWindowFolder) }
+        if windows.isEmpty && opening.isEmpty { openFolder(preferences.newWindowFolder) }
         NSApp.activate()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !hasVisibleWindows && windows.isEmpty { openFolder(Preferences.shared.newWindowFolder) }
+        if !hasVisibleWindows && windows.isEmpty { openFolder(preferences.newWindowFolder) }
         return true
     }
 
@@ -28,7 +44,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        windows.values.forEach { $0.content.renamer.end(commit: true) }
         Task {
+            // A name just typed starts its operation a moment from now.
+            await Task.yield()
+            await commands.finish()
             await store.flush()
             NSApp.reply(toApplicationShouldTerminate: true)
         }
@@ -37,9 +57,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Commands
 
-    @objc func newWindow(_ sender: Any?) { openFolder(Preferences.shared.newWindowFolder) }
+    @objc func newWindow(_ sender: Any?) { openFolder(preferences.newWindowFolder) }
     @objc func goToPlace(_ sender: NSMenuItem) { if let url = sender.representedObject as? URL { openFolder(url) } }
     @objc func showSettings(_ sender: Any?) { settings.window?.makeKeyAndOrderFront(nil) }
+
+    @objc func goToFolder(_ sender: Any?) { goTo.showWindow(sender) }
+    // For when no window is open. Otherwise the window does it.
+    @objc func undo(_ sender: Any?) { Task { await commands.undo() } }
+    @objc func redo(_ sender: Any?) { Task { await commands.redo() } }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(undo(_:)):
+            item.title = commands.undoTitle ?? "Undo"
+            return commands.canUndo
+        case #selector(redo(_:)):
+            item.title = commands.redoTitle ?? "Redo"
+            return commands.canRedo
+        default: return true
+        }
+    }
+
+    /// Opens a typed path, or shows it in its folder. Returns what was wrong if it cannot.
+    func go(to typed: String) async -> String? {
+        let front = (NSApp.mainWindow?.windowController as? FolderWindowController)?.folder
+        do {
+            switch try await TypedPath.resolve(typed, from: front ?? .homeDirectory) {
+            case .folder(let folder): openFolder(folder)
+            case .item(let item): if let folder = FolderPath.enclosing(item) { openFolder(folder, select: item) }
+            }
+            return nil
+        } catch { return error.localizedDescription }
+    }
+
+    // MARK: Following changes
+
+    @objc private func filesChanged(_ notification: Notification) {
+        guard let change = FileCommands.Change(notification) else { return }
+        for item in change.relocations {
+            let old = item.old.standardizedFileURL.path
+            // Saved places go first, so the windows' own are not lost under them.
+            let saved = item.new.map { [store] new in Task { await store.relocate(item.old, to: new) } }
+            for (id, controller) in windows where id == old || id.hasPrefix(old + "/") {
+                guard let new = item.new else { controller.window?.close(); continue }
+                follow(controller, id: id, to: URL(fileURLWithPath: new.standardizedFileURL.path + id.dropFirst(old.count), isDirectory: true), after: saved)
+            }
+        }
+    }
+
+    /// Replaces a window with one for the folder's new place, looking the same.
+    private func follow(_ controller: FolderWindowController, id: String, to folder: URL, after saved: Task<Void, Never>?) {
+        guard let window = controller.window, let state = controller.state else { return }
+        let isKey = window.isKeyWindow
+        let key = Task {
+            await saved?.value
+            return await FolderKey.resolveAsync(folder)
+        }
+        controller.onStateChange = nil
+        controller.onClose = nil
+        windows[id] = nil
+        let new = make(folder, state: state, key: key)
+        if window.isMiniaturized { new.window?.miniaturize(nil) } else { new.window?.order(.above, relativeTo: window.windowNumber) }
+        if isKey { new.window?.makeKey() }
+        window.close()
+    }
 
     // MARK: Opening
 
@@ -77,13 +158,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// `icon` is where the window should appear to come from.
-    private func openFolder(_ folder: URL, from icon: CGRect? = nil) {
+    func openFolder(_ folder: URL, from icon: CGRect? = nil, select item: URL? = nil) {
         let id = folder.standardizedFileURL.path
         if let existing = windows[id] {
+            if let item {
+                (existing.window as? ClassicWindow)?.setShaded(false)
+                existing.select([item])
+            }
             existing.window?.deminiaturize(nil)
             existing.window?.makeKeyAndOrderFront(nil)
             return
         }
+        if let item { toSelect[id] = item }
         guard opening.insert(id).inserted else { return }
         Task {
             let key = Task { await FolderKey.resolveAsync(folder) }
@@ -99,7 +185,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func show(_ folder: URL, id: String, state: FolderViewState?, key: Task<FolderKey?, Never>, icon: CGRect?) {
         var state = state ?? FolderViewState(frame: nextFrame())
         state.frame = WindowGeometry.reachable(state.frame, titleHeight: look.skin.metrics.titleBarHeight, screens: NSScreen.screens.map(\.visibleFrame))
-        let controller = FolderWindowController(folder: folder, state: state, look: look, preferences: .shared)
+        let item = toSelect.removeValue(forKey: id)
+        if item != nil { state.isShaded = false }
+        let controller = make(folder, state: state, key: key)
+        if let item { controller.select([item]) }
+        lastOrigin = CGPoint(x: state.frame.minX, y: state.frame.maxY)
+        ZoomRects.run(icon: icon, window: state.frame) { [weak controller] in controller?.window?.makeKeyAndOrderFront(nil) }
+    }
+
+    /// Makes a window without showing it.
+    private func make(_ folder: URL, state: FolderViewState, key: Task<FolderKey?, Never>) -> FolderWindowController {
+        let id = folder.standardizedFileURL.path
+        let controller = FolderWindowController(folder: folder, state: state, look: look, preferences: preferences, commands: commands)
         controller.onOpen = { [weak self] in self?.open($0) }
         controller.onOpenFolder = { [weak self] in self?.openFolder($0) }
         controller.onClose = { [weak self, weak controller] in
@@ -111,8 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { if let key = await key.value { await store.set(new, for: key) } }
         }
         windows[id] = controller
-        lastOrigin = CGPoint(x: state.frame.minX, y: state.frame.maxY)
-        ZoomRects.run(icon: icon, window: state.frame) { [weak controller] in controller?.window?.makeKeyAndOrderFront(nil) }
+        return controller
     }
 
     /// New windows step down and to the right of the last one.
@@ -124,6 +220,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return CGRect(x: corner.x, y: corner.y - size.height, width: size.width, height: size.height)
     }
 }
+
+extension AppDelegate: NSMenuItemValidation {}
 
 /// The result of `work`, or nil if it takes longer than `limit`. The work is not cancelled.
 @MainActor

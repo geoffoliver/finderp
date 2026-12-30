@@ -3,7 +3,7 @@
 Status: **approved by Geoff 2026-12-29.** Stage 1 and the Mac OS 9 look are done.
 **Stage 1b, folder expansion and the list view's look, is done; Geoff
 tried it on 2026-12-30.** See [list-view.md](list-view.md).
-**Stage 2 is under way: see [stage-2.md](stage-2.md).** Its engine (2a) is done; next is 2b.
+**Stage 2 is under way: see [stage-2.md](stage-2.md).** 2a (the engine) and 2b (commands, renaming, undo, menus) are done; next is 2c.
 Written 2026-12-29.
 
 ## What this is and why

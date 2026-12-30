@@ -317,6 +317,7 @@ final class FileOperationRunner {
         try refuseDisk(url)
         if try FileTree.scan(url, cancelled: cancelled).containsDisk { throw FileOperationError.containsDisk(name: Self.name(of: url)) }
         try FileManager.default.removeItem(at: url)
+        result.deleted.append(url)
     }
 
     // MARK: Undo

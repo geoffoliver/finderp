@@ -123,6 +123,12 @@ public final class FolderTree {
         visibleNodes.compactMap(\.item).filter { urls.contains($0.url) }
     }
 
+    /// The same by path, for URLs that did not come from here. Those can differ
+    /// in a final slash.
+    public func items(atPaths paths: Set<String>) -> [FileItem] {
+        visibleNodes.compactMap(\.item).filter { paths.contains($0.url.standardizedFileURL.path) }
+    }
+
     // MARK: Loading
 
     public func start() { root.start() }
@@ -136,6 +142,27 @@ public final class FolderTree {
     public func reload() {
         root.reload()
         diskChanged(nil, under: "")
+    }
+
+    /// Reads these folders again if they are showing. Servers may not report
+    /// even our own changes.
+    public func refresh(_ folders: Set<String>) {
+        if folders.contains(root.url.standardizedFileURL.path) { root.reload() }
+        for node in open.values {
+            if let model = node.model, folders.contains(model.url.standardizedFileURL.path) { model.reload() }
+        }
+    }
+
+    /// Keeps a folder expanded after it is renamed or moved within this one.
+    /// Call before the new name has been read.
+    public func relocate(_ old: URL, to new: URL) {
+        guard let from = key(for: old), let to = key(for: new) else { return }
+        remembered = Set(remembered.map { $0 == from || $0.hasPrefix(from + "/") ? to + $0.dropFirst(from.count) : $0 })
+    }
+
+    private func key(for url: URL) -> String? {
+        let top = root.url.standardizedFileURL.path, inside = top.hasSuffix("/") ? top : top + "/", path = url.standardizedFileURL.path
+        return path.hasPrefix(inside) ? String(path.dropFirst(inside.count)) : nil
     }
 
     /// Call when the window becomes active. Servers may not report changes.

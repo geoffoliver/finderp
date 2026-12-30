@@ -31,6 +31,15 @@ public struct FolderKey: Hashable, Sendable {
         return FolderKey(volume: v.volumeUUIDString ?? address?.string ?? root, path: relative.isEmpty ? "/" : relative)
     }
 
+    /// Keys for an item's old and new places. Only the new one still exists.
+    static func resolve(old: URL, new: URL) -> (old: FolderKey, new: FolderKey)? {
+        guard let key = resolve(new) else { return nil }
+        let oldPath = old.standardizedFileURL.path, newPath = new.standardizedFileURL.path
+        let disk = newPath.hasSuffix(key.path) ? String(newPath.dropLast(key.path.count)) : ""
+        guard oldPath.hasPrefix(disk + "/") else { return nil }
+        return (FolderKey(volume: key.volume, path: String(oldPath.dropFirst(disk.count))), key)
+    }
+
     public static func resolveAsync(_ folder: URL) async -> FolderKey? {
         await withCheckedContinuation { done in
             DispatchQueue.global(qos: .userInitiated).async { done.resume(returning: resolve(folder)) }
@@ -79,6 +88,26 @@ public actor WindowStateStore {
         var all = loaded()
         guard all[key.storageKey] != state else { return }
         all[key.storageKey] = state
+        changed(all)
+    }
+
+    /// Call after a folder is renamed or moved, so that it and the folders
+    /// inside it keep their windows. Does nothing between disks.
+    public func relocate(_ old: URL, to new: URL) async {
+        let keys = await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async { done.resume(returning: FolderKey.resolve(old: old, new: new)) }
+        }
+        guard let keys else { return }
+        let from = keys.old.storageKey, to = keys.new.storageKey
+        var all = loaded()
+        let moving = all.filter { $0.key == from || $0.key.hasPrefix(from + "/") }
+        guard !moving.isEmpty else { return }
+        moving.keys.forEach { all[$0] = nil }
+        for (key, state) in moving { all[to + key.dropFirst(from.count)] = state }
+        changed(all)
+    }
+
+    private func changed(_ all: [String: FolderViewState]) {
         states = all
         pendingSave?.cancel()
         pendingSave = Task { [weak self] in

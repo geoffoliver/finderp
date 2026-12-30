@@ -3,7 +3,18 @@ import Testing
 @testable import Finderp
 
 /// Tests that use real windows. They take turns, so that one cannot disturb another.
-@MainActor @Suite(.serialized) enum WindowTests {}
+@MainActor @Suite(.serialized) enum WindowTests {
+    /// Saves a picture if FINDERP_SNAPSHOTS names a folder.
+    static func snapshot(_ c: NSWindowController, _ name: String) async throws {
+        guard let out = ProcessInfo.processInfo.environment["FINDERP_SNAPSHOTS"], let view = c.window?.contentView else { return }
+        // Lets icons arrive.
+        try await Task.sleep(for: .milliseconds(700))
+        view.layoutSubtreeIfNeeded()
+        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out).appendingPathComponent(name + ".png"))
+    }
+}
 
 /// Hands out prepared events while the mouse is being tracked. AppKit's own
 /// tracking stops the run loop the tests are in, which silently ends them.

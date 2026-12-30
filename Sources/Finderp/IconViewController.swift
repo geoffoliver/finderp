@@ -4,6 +4,8 @@ import FinderpSkin
 
 final class IconViewController: NSViewController, FolderContent, NSCollectionViewDataSource {
     var onOpen: (([FileItem]) -> Void)?
+    var contextMenu: ((Bool) -> NSMenu)?
+    let renamer: Renamer
 
     private let look: SkinAppearance
     private let preferences: Preferences
@@ -14,6 +16,7 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
     init(look: SkinAppearance, preferences: Preferences) {
         self.look = look
         self.preferences = preferences
+        renamer = Renamer(look: look)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -31,6 +34,9 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
             guard let self else { return }
             onOpen?(collection.selectionIndexPaths.map(\.item).sorted().map { items[$0] })
         }
+        collection.contextMenu = { [weak self] in self?.contextMenu?($0) }
+        collection.willClick = { [weak self] in self?.renamer.end(commit: true) }
+        renamer.onChange = { [weak self] in self?.markRenamed() }
         grid.cell = cellSize
         view = SkinnedScrollView(document: collection, look: look)
     }
@@ -51,6 +57,36 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
         set { collection.selectionIndexPaths = Set(items.indices.filter { newValue.contains(items[$0].url) }.map { IndexPath(item: $0, section: 0) }) }
     }
 
+    func scrollToSelection() {
+        let frames = collection.selectionIndexPaths.sorted().compactMap { grid.layoutAttributesForItem(at: $0)?.frame }
+        if let first = frames.first { collection.scrollToVisible(first) }
+    }
+
+    // MARK: Renaming
+
+    func beginRenaming(_ url: URL, typed: String?) {
+        collection.layoutSubtreeIfNeeded()
+        if let place = namePlace(url) { renamer.begin(url, typed: typed, in: collection, centered: true, place: place) }
+    }
+
+    private func namePlace(_ url: URL) -> CGRect? {
+        guard let index = items.firstIndex(where: { $0.url == url }) else { return nil }
+        let cell = grid.grid.frame(at: index)
+        return CGRect(x: cell.minX, y: cell.minY + 36, width: cell.width, height: SkinText.lineHeight(look.font(.views)))
+    }
+
+    private func repositionRenaming() {
+        guard let url = renamer.url else { return }
+        collection.layoutSubtreeIfNeeded()
+        renamer.reposition(namePlace(url))
+    }
+
+    private func markRenamed() {
+        for case let cell as IconCell in collection.visibleItems() {
+            if let path = collection.indexPath(for: cell), path.item < items.count { cell.hidesName = items[path.item].url == renamer.url }
+        }
+    }
+
     func iconFrame(for url: URL) -> CGRect? {
         guard let index = items.firstIndex(where: { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }),
               let cell = grid.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else { return nil }
@@ -65,6 +101,7 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
         items = new
         collection.reloadData()
         selectedURLs = selection
+        repositionRenaming()
     }
 
     func appearanceChanged() {
@@ -73,6 +110,7 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
         let selection = selectedURLs
         collection.reloadData()
         selectedURLs = selection
+        repositionRenaming()
     }
 
     func openFoldersChanged() {
@@ -86,6 +124,7 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
     func collectionView(_ view: NSCollectionView, itemForRepresentedObjectAt path: IndexPath) -> NSCollectionViewItem {
         let cell = view.makeItem(withIdentifier: IconCell.identifier, for: path)
         (cell as? IconCell)?.show(items[path.item], look: look)
+        (cell as? IconCell)?.hidesName = items[path.item].url == renamer.url
         return cell
     }
 }
@@ -94,10 +133,29 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
 final class IconCollectionView: NSCollectionView {
     var names: () -> [String] = { [] }
     var open: () -> Void = {}
+    var contextMenu: (Bool) -> NSMenu? = { _ in nil }
+    var willClick: () -> Void = {}
     private var typeSelect = TypeSelect()
     private var lead: Int?
 
+    override func menu(for event: NSEvent) -> NSMenu? {
+        willClick()
+        window?.makeFirstResponder(self)
+        // Only an icon or its name counts, as for other clicks.
+        let point = convert(event.locationInWindow, from: nil), hit = hitTest(superview?.convert(point, from: self) ?? point)
+        guard hit !== self, hit != nil, let path = indexPathForItem(at: point) else {
+            selectionIndexPaths = []
+            return contextMenu(false)
+        }
+        if !selectionIndexPaths.contains(path) {
+            selectionIndexPaths = [path]
+            lead = path.item
+        }
+        return contextMenu(true)
+    }
+
     override func mouseDown(with event: NSEvent) {
+        willClick()
         super.mouseDown(with: event)
         let path = indexPathForItem(at: convert(event.locationInWindow, from: nil))
         lead = path?.item
@@ -114,6 +172,7 @@ final class IconCollectionView: NSCollectionView {
     override func moveRightAndModifySelection(_ sender: Any?) { move(.right, extend: true) }
 
     override func keyDown(with event: NSEvent) {
+        if event.isPlainReturn { return renameByKey() }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option])
         if modifiers.isEmpty, let text = event.characters, let scalar = text.unicodeScalars.first,
            scalar.value > 0x20, scalar.value != 0x7F, !(0xF700...0xF8FF).contains(scalar.value) {
@@ -172,6 +231,11 @@ final class IconCell: NSCollectionViewItem {
 
     override func loadView() { view = IconCellView() }
 
+    var hidesName: Bool {
+        get { face?.hidesName ?? false }
+        set { face?.hidesName = newValue }
+    }
+
     func show(_ item: FileItem, look: SkinAppearance) { face?.show(item, look: look) }
 
     override var isSelected: Bool { didSet { updateHighlight() } }
@@ -191,6 +255,8 @@ final class IconCellView: NSView {
     private var item: FileItem?
     private var look: SkinAppearance?
     private var icon: NSImage?
+    /// True while the name is being edited on top.
+    var hidesName = false { didSet { if hidesName != oldValue { needsDisplay = true } } }
     var isSelected = false {
         didSet {
             if isSelected != oldValue { needsDisplay = true }
@@ -227,6 +293,7 @@ final class IconCellView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let item, let look else { return }
         icon?.drawIcon(in: iconRect, selected: isSelected)
+        if hidesName { return }
         let (text, rect) = label(item, look)
         if isSelected {
             look.skin.palette.selection.setFill()
@@ -234,6 +301,8 @@ final class IconCellView: NSView {
         }
         SkinText.drawLine(text, in: rect.insetBy(dx: 2, dy: 0), font: look.font(.views))
     }
+
+    override func menu(for event: NSEvent) -> NSMenu? { superview?.menu(for: event) }
 
     /// Only the icon and its name can be clicked. The gaps start a selection rectangle.
     override func hitTest(_ point: NSPoint) -> NSView? {

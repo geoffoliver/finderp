@@ -199,6 +199,38 @@ import Testing
         #expect(tree.items(at: urls).map(\.name) == ["x", "z"])
         tree.stop()
     }
+
+    @Test func aRenamedFolderStaysExpanded() async throws {
+        let t = try TemporaryFolder()
+        let old = try t.folder("a"); try t.folder("a/b"); try t.file("a/b/deep")
+        let tree = try await open(t, expanded: ["a", "a/b"])
+        try await wait("not restored") { outline(tree) == ["a", ".b", "..deep"] }
+        let new = t.url.appendingPathComponent("c")
+        tree.relocate(old, to: new)
+        try FileManager.default.moveItem(at: old, to: new)
+        tree.refresh([t.url.path])
+        try await wait("collapsed") { outline(tree) == ["c", ".b", "..deep"] }
+        #expect(tree.expandedFolders == ["c", "c/b"])
+        tree.stop()
+    }
+
+    @Test func onlyTheNamedFoldersAreReadAgain() async throws {
+        let t = try TemporaryFolder(), reads = Mutex<[String]>([])
+        try t.folder("a"); try t.file("a/x"); try t.folder("b"); try t.file("b/y")
+        let loader = DirectoryLoader { url in
+            reads.withLock { $0.append(url.lastPathComponent) }
+            return try FileItem(url: url)
+        }
+        let tree = try await open(t, expanded: ["a", "b"], loader: loader)
+        try await wait("not restored") { outline(tree) == ["a", ".x", "b", ".y"] && !tree.isBusy }
+        // Lets the catch-up reading after watching starts go by.
+        try await Task.sleep(for: .milliseconds(600))
+        reads.withLock { $0 = [] }
+        tree.refresh([t.url.appendingPathComponent("a").path])
+        try await wait("not read") { !tree.isBusy && reads.withLock { !$0.isEmpty } }
+        #expect(reads.withLock { $0 } == ["x"])
+        tree.stop()
+    }
 }
 
 @Suite struct FolderWatcherTests {

@@ -13,20 +13,23 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     private let look: SkinAppearance
     private let preferences: Preferences
-    private let tree: FolderTree
+    private let commands: FileCommands
+    let tree: FolderTree
     private var model: FolderModel { tree.root }
     private let container: FolderContainerView
-    private var content: any FolderContent
+    private(set) var content: any FolderContent
     private var viewMode: ViewMode
     private var columnWidths: [String: Double]?
     private var savedExpansion: [String]
+    private var awaited: Awaited?
     private var observers: [any NSObjectProtocol] = []
     private var diskObservers: [any NSObjectProtocol] = []
 
     private var classicWindow: ClassicWindow? { window as? ClassicWindow }
 
-    init(folder: URL, state: FolderViewState, look: SkinAppearance, preferences: Preferences) {
+    init(folder: URL, state: FolderViewState, look: SkinAppearance, preferences: Preferences, commands: FileCommands = .shared) {
         self.folder = folder
+        self.commands = commands
         self.look = look
         self.preferences = preferences
         viewMode = state.viewMode
@@ -47,7 +50,13 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             let size = content.idealSize
             return CGSize(width: size.width, height: size.height + look.skin.metrics.infoBarHeight)
         }
-        window.onShadeChange = { [weak self] in self?.stateChanged() }
+        window.onShadeChange = { [weak self] in
+            guard let self else { return }
+            // Nothing should be typed where it cannot be seen.
+            if classicWindow?.isShaded == true { content.renamer.end(commit: true) }
+            stateChanged()
+        }
+        window.undoHandler = self
         container.onRetry = { [weak self] in self?.tree.reload() }
         install(content)
         tree.onChange = { [weak self] in self?.modelChanged() }
@@ -62,6 +71,14 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         }
         observers.append(NotificationCenter.default.addObserver(forName: .openFoldersDidChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.content.openFoldersChanged() }
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: .filesDidChange, object: commands, queue: nil) { [weak self] notification in
+            let change = FileCommands.Change(notification)
+            MainActor.assumeIsolated {
+                guard let self, let change else { return }
+                for item in change.relocations { if let new = item.new { self.tree.relocate(item.old, to: new) } }
+                self.tree.refresh(change.folders)
+            }
         })
         if FolderPath.isComputer(folder) {
             // A disk's folder can appear a moment before the disk does.
@@ -87,6 +104,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     private func install(_ content: any FolderContent) {
         content.onOpen = { [weak self] in self?.onOpen?($0) }
+        content.contextMenu = { [weak self] in self?.contextMenu(onItems: $0) ?? NSMenu() }
+        content.renamer.onRename = { [weak self] in self?.rename($0, to: $1) }
         if let list = content as? ListViewController {
             list.onSort = { [weak self] in self?.setSort($0) }
             list.onColumnsChange = { [weak self, weak list] in
@@ -102,7 +121,9 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func modelChanged() {
+        let selection = content.selectedURLs
         content.show(tree)
+        showAwaited(selectionBefore: selection)
         if tree.expandedFolders != savedExpansion { stateChanged() }
         container.availableBytes = model.availableBytes
         switch model.phase {
@@ -114,6 +135,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     private func setViewMode(_ mode: ViewMode) {
         guard mode != viewMode else { return }
+        content.renamer.end(commit: true)
         let selection = content.selectedURLs
         viewMode = mode
         tree.showsExpanded = mode == .list
@@ -132,11 +154,16 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func stateChanged() {
-        guard let window = classicWindow else { return }
         savedExpansion = tree.expandedFolders
-        onStateChange?(FolderViewState(frame: window.expandedFrame, viewMode: viewMode, sort: model.sortOrder,
-                                       isShaded: window.isShaded, columnWidths: columnWidths,
-                                       expandedFolders: savedExpansion.isEmpty ? nil : savedExpansion))
+        if let state { onStateChange?(state) }
+    }
+
+    /// How the window looks now, to be remembered.
+    var state: FolderViewState? {
+        guard let window = classicWindow else { return nil }
+        let expanded = tree.expandedFolders
+        return FolderViewState(frame: window.expandedFrame, viewMode: viewMode, sort: model.sortOrder, isShaded: window.isShaded,
+                               columnWidths: columnWidths, expandedFolders: expanded.isEmpty ? nil : expanded)
     }
 
     func iconFrame(for url: URL) -> CGRect? { classicWindow?.isShaded == true ? nil : content.iconFrame(for: url) }
@@ -151,6 +178,117 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             item.representedObject = url
             item.target = self
             menu.addItem(item)
+        }
+        return menu
+    }
+
+    // MARK: Selecting new items
+
+    /// Items to select once they have been read from disk.
+    private struct Awaited {
+        let paths: Set<String>
+        let thenRename: Bool
+        /// Choosing something else meanwhile cancels it.
+        var selection: Set<URL>
+        let since = ContinuousClock.now
+    }
+
+    func select(_ urls: [URL], thenRename: Bool = false) {
+        guard !urls.isEmpty else { return }
+        awaited = Awaited(paths: Set(urls.map(\.standardizedFileURL.path)), thenRename: thenRename, selection: content.selectedURLs)
+        showAwaited(selectionBefore: content.selectedURLs)
+    }
+
+    private func showAwaited(selectionBefore: Set<URL>) {
+        guard let awaited else { return }
+        guard awaited.selection == selectionBefore, content.renamer.url == nil, ContinuousClock.now - awaited.since < .seconds(15) else {
+            self.awaited = nil
+            return
+        }
+        let items = tree.items(atPaths: awaited.paths)
+        guard items.count == awaited.paths.count else {
+            self.awaited?.selection = content.selectedURLs
+            return
+        }
+        self.awaited = nil
+        content.selectedURLs = Set(items.map(\.url))
+        content.scrollToSelection()
+        if awaited.thenRename, let item = items.first, classicWindow?.isShaded == false { content.beginRenaming(item.url, typed: nil) }
+    }
+
+    // MARK: Changing files
+
+    private var isShaded: Bool { classicWindow?.isShaded ?? false }
+
+    /// The selected items, or none if they cannot be changed just now.
+    private var changeable: [URL] {
+        let items = tree.items(at: content.selectedURLs)
+        return isShaded || content.renamer.url != nil || items.contains(where: \.isVolume) ? [] : items.map(\.url)
+    }
+
+    private var canMakeFolder: Bool {
+        !isShaded && content.renamer.url == nil && !FolderPath.isComputer(folder) && model.phase == .loaded
+    }
+
+    /// Runs an operation and selects what it made.
+    private func run(_ operation: FileOperation, thenRename: Bool = false) {
+        Task { select(await commands.run(operation).created, thenRename: thenRename) }
+    }
+
+    @objc func newFolder(_ sender: Any?) { if canMakeFolder { run(.newFolder(in: folder), thenRename: true) } else { NSSound.beep() } }
+    @objc func duplicateSelection(_ sender: Any?) { change { .duplicate($0) } }
+    @objc func makeAlias(_ sender: Any?) { change { .makeAlias($0) } }
+    @objc func moveToTrash(_ sender: Any?) { change { .trash($0) } }
+    private func change(_ operation: ([URL]) -> FileOperation) {
+        let urls = changeable
+        if urls.isEmpty { NSSound.beep() } else { run(operation(urls)) }
+    }
+
+    @objc func renameSelection(_ sender: Any?) {
+        let urls = changeable
+        if urls.count == 1 { content.beginRenaming(urls[0], typed: nil) } else { NSSound.beep() }
+    }
+
+    private func rename(_ url: URL, to name: String) {
+        Task {
+            let result = await commands.run(.rename(url, to: name))
+            select(result.created)
+            switch result.failures.first?.error {
+            // Lets a name that cannot be used be corrected, unless something else has begun.
+            case .badName, .nameTaken: if content.renamer.url == nil, !isShaded, window?.isVisible == true { content.beginRenaming(url, typed: name) }
+            default: break
+            }
+        }
+    }
+
+    func contextMenu(onItems: Bool) -> NSMenu {
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector, to menu: NSMenu, _ object: Any? = nil) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = object
+            menu.addItem(item)
+        }
+        if onItems {
+            add("Open", #selector(openSelection(_:)), to: menu)
+            let items = tree.items(at: content.selectedURLs)
+            if items.contains(where: \.isVolume) { return menu }
+            menu.addItem(.separator())
+            if items.count == 1 { add("Rename", #selector(renameSelection(_:)), to: menu) }
+            add("Duplicate", #selector(duplicateSelection(_:)), to: menu)
+            add("Make Alias", #selector(makeAlias(_:)), to: menu)
+            menu.addItem(.separator())
+            add("Move to Trash", #selector(moveToTrash(_:)), to: menu)
+        } else {
+            add("New Folder", #selector(newFolder(_:)), to: menu)
+            let view = NSMenu()
+            add("as Icons", #selector(viewAsIcons(_:)), to: view)
+            add("as List", #selector(viewAsList(_:)), to: view)
+            view.addItem(.separator())
+            for key in [SortKey.name, .modified, .size, .kind] { add("Sort by \(key.title)", #selector(sortBy(_:)), to: view, key.rawValue) }
+            let holder = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+            holder.submenu = view
+            menu.addItem(holder)
         }
         return menu
     }
@@ -172,6 +310,9 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(openSelection(_:)): return !content.selectedURLs.isEmpty
+        case #selector(newFolder(_:)): return canMakeFolder
+        case #selector(renameSelection(_:)): return changeable.count == 1
+        case #selector(duplicateSelection(_:)), #selector(makeAlias(_:)), #selector(moveToTrash(_:)): return !changeable.isEmpty
         case #selector(openEnclosingFolder(_:)): return FolderPath.enclosing(folder) != nil
         case #selector(viewAsIcons(_:)): item.state = viewMode == .icons ? .on : .off
         case #selector(viewAsList(_:)): item.state = viewMode == .list ? .on : .off
@@ -187,6 +328,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     func windowDidResize(_ notification: Notification) { stateChanged() }
     func windowDidBecomeKey(_ notification: Notification) { tree.refreshIfRemote() }
     func windowWillClose(_ notification: Notification) {
+        content.renamer.end(commit: true)
         tree.stop()
         diskObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         diskObservers = []
@@ -196,6 +338,15 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 }
 
 extension FolderWindowController: NSMenuItemValidation {}
+
+extension FolderWindowController: WindowUndoHandler {
+    var undoTitle: String? { commands.undoTitle }
+    var redoTitle: String? { commands.redoTitle }
+    var canUndo: Bool { commands.canUndo }
+    var canRedo: Bool { commands.canRedo }
+    func undoFiles() { Task { if let result = await commands.undo() { select(result.created) } } }
+    func redoFiles() { Task { if let result = await commands.redo() { select(result.created) } } }
+}
 
 extension URL {
     /// A folder's name without asking the disk, which could be a slow server.

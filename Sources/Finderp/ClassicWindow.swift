@@ -16,6 +16,7 @@ class ClassicWindow: NSWindow {
     /// The small icon beside the title, and the menu for Command-clicking it.
     var titleIcon: NSImage? { didSet { frameView.needsDisplay = true } }
     var titleMenu: (() -> NSMenu)?
+    weak var undoHandler: (any WindowUndoHandler)?
     var looksActive: Bool { isMainWindow || isKeyWindow }
 
     var isShaded: Bool { expandedHeight != nil }
@@ -99,6 +100,14 @@ class ClassicWindow: NSWindow {
         }
     }
 
+    // MARK: Undo
+
+    /// Text being edited has an undo of its own. Everything else is about files.
+    private var textUndo: UndoManager?? { (firstResponder as? NSTextView).map(\.undoManager) }
+
+    @objc func undo(_ sender: Any?) { if let textUndo { textUndo?.undo() } else { undoHandler?.undoFiles() } }
+    @objc func redo(_ sender: Any?) { if let textUndo { textUndo?.redo() } else { undoHandler?.redoFiles() } }
+
     // MARK: Standard commands
 
     override func performClose(_ sender: Any?) {
@@ -126,12 +135,37 @@ class ClassicWindow: NSWindow {
     override func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(performClose(_:)), #selector(performMiniaturize(_:)), #selector(performZoom(_:)): return true
+        case #selector(undo(_:)):
+            if let textUndo {
+                item.title = textUndo?.undoMenuItemTitle ?? "Undo"
+                return textUndo?.canUndo ?? false
+            }
+            item.title = undoHandler?.undoTitle ?? "Undo"
+            return undoHandler?.canUndo ?? false
+        case #selector(redo(_:)):
+            if let textUndo {
+                item.title = textUndo?.redoMenuItemTitle ?? "Redo"
+                return textUndo?.canRedo ?? false
+            }
+            item.title = undoHandler?.redoTitle ?? "Redo"
+            return undoHandler?.canRedo ?? false
         case #selector(toggleShade(_:)):
             item.title = isShaded ? "Expand Window" : "Collapse Window"
             return true
         default: return super.validateMenuItem(item)
         }
     }
+}
+
+/// Undoes changes to files when a window is asked to undo.
+@MainActor
+protocol WindowUndoHandler: AnyObject {
+    var undoTitle: String? { get }
+    var redoTitle: String? { get }
+    var canUndo: Bool { get }
+    var canRedo: Bool { get }
+    func undoFiles()
+    func redoFiles()
 }
 
 /// A view that looks different in an inactive window.

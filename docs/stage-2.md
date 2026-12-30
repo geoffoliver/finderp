@@ -3,8 +3,7 @@
 Expands Stage 2 of [plan.md](plan.md), which stays the authority on behaviour.
 Stage 2 is approved. Tests are written before the code they cover.
 
-**Status: 2a and 2b are built and tested (2026-12-30). 2b still needs trying by
-hand: see [Try by hand](#try-by-hand). Next is 2c.**
+**Status: 2a and 2b are done, tested and tried by hand (2026-12-30). Next is 2c.**
 
 ## Pieces
 
@@ -83,6 +82,12 @@ thread and returns a `FileOperationResult`. Cancelling the Swift task cancels it
 - `FolderWindowController.select(_:thenRename:)` waits for new items to be read,
   then selects them. Choosing something else meanwhile cancels it.
 - `Renamer` and `NameEditor` edit names in both views.
+- Clicking the name of the only selected item starts renaming after the system's
+  double-click time. Any other click, key, drag, selection change or change of
+  window cancels it. **2c:** starting a drag must cancel it too
+  (`Renamer.cancelClick`).
+- AppKit's mouse tracking ends the tests' run loop, so tests replace it through
+  `track` in the two views.
 - Undo goes to `ClassicWindow` first, which gives it to text being edited, or
   otherwise to the files.
 
@@ -98,18 +103,11 @@ Choices made in 2b, easy to change:
 - Go to Folder looks for paths without "/" or "~" in the front window's folder.
 - An undo that fails is dropped from the list, after an explanation.
 
-## Try by hand
+## Tried by hand
 
-Not checked in the running app, because the terminal may not control other apps:
-
-1. **Move to Trash, then Undo.** Undo takes the item out of `~/.Trash`, which may
-   need Full Disk Access. If it is refused, say so and point to the setting.
-2. Every shortcut in the 2b row, and Cmd-Delete, Cmd-Z and Space while renaming.
-3. Right-click menus on an icon, a list row and empty space.
-4. Renaming near the edges of a small window, and a very long name.
-
-Question for Geoff: should clicking the name of a selected item, then waiting,
-also start renaming? For now only Return and the menus do.
+Geoff tried these in the running app on 2026-12-30, and all worked: Move to Trash
+then Undo, the shortcuts (also while renaming), right-click menus, and renaming
+long names and near window edges. Clicking a name to rename was added afterwards.
 
 ## Decisions made while expanding
 
@@ -130,7 +128,7 @@ also start renaming? For now only Return and the menus do.
 
 ## Checking
 
-`scripts/test.sh` runs everything (209 tests, about 35 seconds). The engine's
+`scripts/test.sh` runs everything (215 tests, about 35 seconds). The engine's
 tests touch only their own temporary folders and small disk images, which they
 mount inside those folders. On 2026-12-30, six safety rules were broken on purpose
 in scratch copies (never overwrite, unchanged original, disks inside folders,

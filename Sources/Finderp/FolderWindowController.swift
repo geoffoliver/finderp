@@ -106,6 +106,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         content.onOpen = { [weak self] in self?.onOpen?($0) }
         content.contextMenu = { [weak self] in self?.contextMenu(onItems: $0) ?? NSMenu() }
         content.renamer.onRename = { [weak self] in self?.rename($0, to: $1) }
+        // The selection may have changed since the click.
+        content.renamer.onNameClick = { [weak self] in if let self, changeable == [$0] { content.beginRenaming($0, typed: nil) } }
         if let list = content as? ListViewController {
             list.onSort = { [weak self] in self?.setSort($0) }
             list.onColumnsChange = { [weak self, weak list] in
@@ -326,6 +328,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     func windowDidMove(_ notification: Notification) { stateChanged() }
     func windowDidResize(_ notification: Notification) { stateChanged() }
+    func windowDidResignKey(_ notification: Notification) { content.renamer.cancelClick() }
     func windowDidBecomeKey(_ notification: Notification) { tree.refreshIfRemote() }
     func windowWillClose(_ notification: Notification) {
         content.renamer.end(commit: true)

@@ -101,6 +101,15 @@ public final class FolderModel {
         }
     }
 
+    /// Starts again if a reading is under way, since it may be older than a change just made.
+    func restartReading() {
+        guard let task else { return }
+        task.cancel()
+        self.task = nil
+        needsAnotherLoad = false
+        reload()
+    }
+
     private func show(_ new: [FileItem]) {
         let sorted = sortOrder.sorted(new)
         guard sorted != items else { return }

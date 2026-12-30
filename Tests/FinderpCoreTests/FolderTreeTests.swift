@@ -206,11 +206,43 @@ import Testing
         let tree = try await open(t, expanded: ["a", "a/b"])
         try await wait("not restored") { outline(tree) == ["a", ".b", "..deep"] }
         let new = t.url.appendingPathComponent("c")
-        tree.relocate(old, to: new)
         try FileManager.default.moveItem(at: old, to: new)
+        tree.relocate(old, to: new)
         tree.refresh([t.url.path])
         try await wait("collapsed") { outline(tree) == ["c", ".b", "..deep"] }
         #expect(tree.expandedFolders == ["c", "c/b"])
+        tree.stop()
+    }
+
+    /// A reading that began before the rename does not have the new name.
+    @Test func aReadingAlreadyUnderWayDoesNotCollapseARenamedFolder() async throws {
+        let t = try TemporaryFolder(), isHeld = Mutex(false), started = Mutex(false), hold = DispatchSemaphore(value: 0)
+        let old = try t.folder("a"); try t.file("a/x")
+        let loader = DirectoryLoader { url in
+            let item = try FileItem(url: url)
+            if url.lastPathComponent == "a", isHeld.withLock({ $0 }) {
+                started.withLock { $0 = true }
+                hold.wait()
+            }
+            return item
+        }
+        let tree = try await open(t, expanded: ["a"], loader: loader)
+        try await wait("not restored") { outline(tree) == ["a", ".x"] && !tree.isBusy }
+        // Lets the catch-up reading after watching starts go by.
+        try await Task.sleep(for: .milliseconds(600))
+        isHeld.withLock { $0 = true }
+        // Something to notice, since a reading with no news is ignored.
+        try t.file("z")
+        tree.root.reload()
+        try await wait("never read") { started.withLock { $0 } }
+        isHeld.withLock { $0 = false }
+        let new = t.url.appendingPathComponent("c")
+        try FileManager.default.moveItem(at: old, to: new)
+        tree.relocate(old, to: new)
+        tree.refresh([t.url.path])
+        hold.signal()
+        try await wait("collapsed") { outline(tree) == ["c", ".x", "z"] }
+        #expect(tree.expandedFolders == ["c"])
         tree.stop()
     }
 

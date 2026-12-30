@@ -297,6 +297,107 @@ extension WindowTests { @MainActor @Suite(.serialized) final class FileCommandTe
         finish()
     }
 
+    // MARK: Clicking a name
+
+    /// Clicks an item on its icon or its name. AppKit's own tracking would stop
+    /// the run loop the tests are in, so this selects the item in its place.
+    func click(_ name: String, onName: Bool = true, count: Int = 1, with modifiers: NSEvent.ModifierFlags = [], isFirst: Bool = false, _ c: FolderWindowController) throws {
+        let window = try #require(c.window), view = c.content.focusView
+        window.contentView?.layoutSubtreeIfNeeded()
+        let icon = try #require(c.iconFrame(for: folder.appendingPathComponent(name)))
+        let point = !onName ? CGPoint(x: icon.midX, y: icon.midY)
+            : view is IconCollectionView ? CGPoint(x: icon.midX, y: icon.minY - 6) : CGPoint(x: icon.maxX + 10, y: icon.midY)
+        let track: (NSEvent) -> Void = { _ in self.select(name, in: c) }
+        (view as? IconCollectionView)?.track = track
+        (view as? ListOutlineView)?.track = track
+        let event = try mouse(.leftMouseDown, at: window.convertPoint(fromScreen: point), count: count, with: modifiers, c)
+        if isFirst { _ = view.acceptsFirstMouse(for: event) }
+        view.mouseDown(with: event)
+    }
+    func mouse(_ type: NSEvent.EventType, at point: CGPoint = .zero, count: Int = 1, with modifiers: NSEvent.ModifierFlags = [], _ c: FolderWindowController) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
+                                        windowNumber: c.window!.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1))
+    }
+
+    @Test(arguments: [ViewMode.icons, .list]) func clickingTheNameOfASelectedItemRenamesIt(mode: ViewMode) async throws {
+        let c = try await show(mode)
+        c.content.renamer.clickDelay = 0.05
+        // The first click only selects.
+        try click("one.txt", c)
+        #expect(selected(c) == ["one.txt"])
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(editor(c) == nil)
+        try click("one.txt", c)
+        #expect(editor(c) == nil)
+        try await wait("not renaming") { self.editor(c) != nil }
+        #expect(try editing(c).string == "one.txt")
+        finish()
+    }
+
+    @Test(arguments: [ViewMode.icons, .list]) func otherClicksDoNotRename(mode: ViewMode) async throws {
+        let c = try await show(mode)
+        c.content.renamer.clickDelay = 0.05
+        func expectNothing(_ what: Comment) async throws {
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(editor(c) == nil, what)
+        }
+        select("one.txt", in: c)
+        try click("one.txt", onName: false, c)
+        try await expectNothing("on the icon")
+        try click("one.txt", with: .command, c)
+        try await expectNothing("with Command")
+        select("one.txt", "two.txt", in: c)
+        try click("one.txt", c)
+        try await expectNothing("one of several")
+        select("one.txt", in: c)
+        try click("one.txt", c)
+        try click("one.txt", count: 2, c)
+        try await expectNothing("double click")
+        finish()
+    }
+
+    /// AppKit asks this only about a click on a window behind others.
+    @Test func bringingTheWindowForwardDoesNotRename() async throws {
+        let c = try await show(.list)
+        c.content.renamer.clickDelay = 0.05
+        select("one.txt", in: c)
+        try click("one.txt", isFirst: true, c)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(editor(c) == nil)
+        try click("one.txt", c)
+        try await wait("not renaming") { self.editor(c) != nil }
+        finish()
+    }
+
+    @Test func lettingGoElsewhereIsADrag() async throws {
+        let c = try await show(.icons), down = try mouse(.leftMouseDown, at: CGPoint(x: 50, y: 50), c)
+        #expect(!down.becameDrag(endingWith: nil))
+        #expect(!down.becameDrag(endingWith: try mouse(.leftMouseUp, at: CGPoint(x: 52, y: 49), c)))
+        #expect(down.becameDrag(endingWith: try mouse(.leftMouseUp, at: CGPoint(x: 60, y: 50), c)))
+        finish()
+    }
+
+    @Test(arguments: [ViewMode.icons, .list]) func anythingElseCancelsAWaitingClick(mode: ViewMode) async throws {
+        let c = try await show(mode), view = c.content.focusView
+        c.content.renamer.clickDelay = 0.05
+        func expectCancelled(_ what: Comment, _ action: () throws -> Void) async throws {
+            select("one.txt", in: c)
+            try click("one.txt", c)
+            try action()
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(editor(c) == nil, what)
+        }
+        try await expectCancelled("typing") { view.keyDown(with: try key("o", code: 31, c)) }
+        try await expectCancelled("a shortcut") { _ = view.performKeyEquivalent(with: try key("d", .command, code: 2, c)) }
+        try await expectCancelled("dragging") { view.mouseDragged(with: try mouse(.leftMouseDragged, c)) }
+        try await expectCancelled("a right click") { _ = view.menu(for: try mouse(.rightMouseDown, c)) }
+        try await expectCancelled("another selection") { select("two.txt", in: c) }
+        try await expectCancelled("another window") { NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: c.window) }
+        try await expectCancelled("collapsing") { (c.window as? ClassicWindow)?.setShaded(true) }
+        #expect(told.isEmpty)
+        finish()
+    }
+
     // MARK: Menus
 
     @Test func commandsNeedTheRightSelection() async throws {

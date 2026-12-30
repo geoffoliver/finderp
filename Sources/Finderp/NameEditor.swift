@@ -10,12 +10,31 @@ final class Renamer {
     var onRename: ((URL, String) -> Void)?
     /// Called when editing starts or stops, to hide or show the name underneath.
     var onChange: (() -> Void)?
+    /// How long to wait after a click on a name, in case it becomes a double click.
+    var clickDelay = NSEvent.doubleClickInterval
+    /// Called after a click on a selected item's name, if nothing else happened meanwhile.
+    var onNameClick: ((URL) -> Void)?
 
     private let look: SkinAppearance
     private var editor: NameEditor?
     private var original = ""
+    private var waitingClick: Task<Void, Never>?
 
     init(look: SkinAppearance) { self.look = look }
+
+    func nameClicked(_ url: URL) {
+        cancelClick()
+        waitingClick = Task { [weak self, clickDelay] in
+            try? await Task.sleep(for: .seconds(clickDelay))
+            // A menu may have been opened meanwhile.
+            if !Task.isCancelled, RunLoop.main.currentMode != .eventTracking { self?.onNameClick?(url) }
+        }
+    }
+
+    func cancelClick() {
+        waitingClick?.cancel()
+        waitingClick = nil
+    }
 
     /// `place` is where the item's name goes in `view`, which must be a flipped document view.
     func begin(_ url: URL, typed: String?, in view: NSView, centered: Bool, place: CGRect) {
@@ -44,7 +63,10 @@ final class Renamer {
         editor.fit()
     }
 
-    func end(commit: Bool) { if editor != nil { finish(commit: commit, refocus: true) } }
+    func end(commit: Bool) {
+        cancelClick()
+        if editor != nil { finish(commit: commit, refocus: true) }
+    }
 
     private func finish(commit: Bool, refocus: Bool) {
         guard let editor, let url else { return }

@@ -36,6 +36,9 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
         }
         collection.contextMenu = { [weak self] in self?.contextMenu?($0) }
         collection.willClick = { [weak self] in self?.renamer.end(commit: true) }
+        collection.willType = { [weak self] in self?.renamer.cancelClick() }
+        // The folder may have changed while the button was down.
+        collection.nameClicked = { [weak self] in if let self, items.indices.contains($0) { renamer.nameClicked(items[$0].url) } }
         renamer.onChange = { [weak self] in self?.markRenamed() }
         grid.cell = cellSize
         view = SkinnedScrollView(document: collection, look: look)
@@ -135,6 +138,10 @@ final class IconCollectionView: NSCollectionView {
     var open: () -> Void = {}
     var contextMenu: (Bool) -> NSMenu? = { _ in nil }
     var willClick: () -> Void = {}
+    var willType: () -> Void = {}
+    var nameClicked: (Int) -> Void = { _ in }
+    /// Replaced in tests, which AppKit's mouse tracking would end.
+    var track: ((NSEvent) -> Void)?
     private var typeSelect = TypeSelect()
     private var lead: Int?
 
@@ -156,8 +163,12 @@ final class IconCollectionView: NSCollectionView {
 
     override func mouseDown(with event: NSEvent) {
         willClick()
-        super.mouseDown(with: event)
-        let path = indexPathForItem(at: convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil), clicked = indexPathForItem(at: point)
+        let isOnName = clicked.flatMap { item(at: $0) as? IconCell }?.isName(at: point, in: self) ?? false
+        let wasChosen = event.isPlainClick && isOnName && selectionIndexPaths == clicked.map { [$0] }
+        if let track { track(event) } else { super.mouseDown(with: event) }
+        if wasChosen, let clicked, !event.becameDrag(endingWith: NSApp.currentEvent) { nameClicked(clicked.item) }
+        let path = indexPathForItem(at: point)
         lead = path?.item
         if event.clickCount == 2, let path, selectionIndexPaths.contains(path) { open() }
     }
@@ -171,7 +182,18 @@ final class IconCollectionView: NSCollectionView {
     override func moveLeftAndModifySelection(_ sender: Any?) { move(.left, extend: true) }
     override func moveRightAndModifySelection(_ sender: Any?) { move(.right, extend: true) }
 
+    override func mouseDragged(with event: NSEvent) {
+        willType()
+        super.mouseDragged(with: event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        willType()
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func keyDown(with event: NSEvent) {
+        willType()
         if event.isPlainReturn { return renameByKey() }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option])
         if modifiers.isEmpty, let text = event.characters, let scalar = text.unicodeScalars.first,
@@ -238,6 +260,8 @@ final class IconCell: NSCollectionViewItem {
 
     func show(_ item: FileItem, look: SkinAppearance) { face?.show(item, look: look) }
 
+    func isName(at point: CGPoint, in view: NSView) -> Bool { face.map { $0.isName(at: $0.convert(point, from: view)) } ?? false }
+
     override var isSelected: Bool { didSet { updateHighlight() } }
     override var highlightState: NSCollectionViewItem.HighlightState { didSet { updateHighlight() } }
 
@@ -303,6 +327,10 @@ final class IconCellView: NSView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? { superview?.menu(for: event) }
+
+    func isName(at point: CGPoint) -> Bool {
+        if let item, let look { label(item, look).rect.contains(point) } else { false }
+    }
 
     /// Only the icon and its name can be clicked. The gaps start a selection rectangle.
     override func hitTest(_ point: NSPoint) -> NSView? {

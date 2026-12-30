@@ -75,6 +75,8 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
         }
         table.contextMenu = { [weak self] in self?.contextMenu?($0) }
         table.willClick = { [weak self] in self?.renamer.end(commit: true) }
+        table.willType = { [weak self] in self?.renamer.cancelClick() }
+        table.nameClicked = { [weak self] in if let url = self?.table.node(at: $0)?.item?.url { self?.renamer.nameClicked(url) } }
         renamer.onChange = { [weak self] in self?.markRenamed() }
         let scroll = SkinnedScrollView(document: table, look: look)
         scroll.backgroundColor = look.skin.palette.list
@@ -284,6 +286,10 @@ final class ListOutlineView: NSOutlineView {
     var look: SkinAppearance?
     var contextMenu: (Bool) -> NSMenu? = { _ in nil }
     var willClick: () -> Void = {}
+    var willType: () -> Void = {}
+    var nameClicked: (Int) -> Void = { _ in }
+    /// Replaced in tests, which AppKit's mouse tracking would end.
+    var track: ((NSEvent) -> Void)?
     var onExpand: ((_ nodes: [FolderTree.Node], _ expand: Bool, _ deep: Bool) -> Void)?
 
     func node(at row: Int) -> FolderTree.Node? { row >= 0 && row < numberOfRows ? item(atRow: row) as? FolderTree.Node : nil }
@@ -323,6 +329,14 @@ final class ListOutlineView: NSOutlineView {
         return contextMenu(true)
     }
 
+    /// The time of a click that also brought the window forward.
+    private var firstClick: TimeInterval?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        firstClick = event?.timestamp
+        return super.acceptsFirstMouse(for: event)
+    }
+
     override func mouseDown(with event: NSEvent) {
         willClick()
         let point = convert(event.locationInWindow, from: nil)
@@ -331,11 +345,27 @@ final class ListOutlineView: NSOutlineView {
             window?.makeFirstResponder(self)
             onExpand?([node], !node.isExpanded, event.modifierFlags.contains(.option))
         } else {
-            super.mouseDown(with: event)
+            let row = row(at: point), column = column(at: point)
+            let cell = row >= 0 && column == 0 ? view(atColumn: column, row: row, makeIfNecessary: false) as? ListCellView : nil
+            let isOnName = cell.map { $0.nameBox?.contains($0.convert(point, from: self)) ?? false } ?? false
+            let wasChosen = event.isPlainClick && event.timestamp != firstClick && isOnName && selectedRowIndexes == [row]
+            if let track { track(event) } else { super.mouseDown(with: event) }
+            if wasChosen, !event.becameDrag(endingWith: NSApp.currentEvent) { nameClicked(row) }
         }
     }
 
+    override func mouseDragged(with event: NSEvent) {
+        willType()
+        super.mouseDragged(with: event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        willType()
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func keyDown(with event: NSEvent) {
+        willType()
         if event.isPlainReturn { return renameByKey() }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         guard modifiers.isSubset(of: .option), let key = event.specialKey, key == .leftArrow || key == .rightArrow else { return super.keyDown(with: event) }
@@ -430,11 +460,23 @@ final class ListCellView: NSView {
         needsDisplay = true
     }
 
+    /// The box around a selected item's name.
+    var nameBox: CGRect? {
+        guard let look, let node, node.item != nil, key == .name else { return nil }
+        let font = look.font(.views), height = SkinText.lineHeight(font), area = textArea(node)
+        let string = SkinText.attributed(text, font: font, color: look.skin.palette.text, slanted: node.item?.isAlias == true)
+        return CGRect(x: area.minX - 1, y: floor((area.height - height) / 2), width: min(area.width, SkinText.width(string, font: font)) + 2, height: height)
+    }
+
+    private func textArea(_ node: FolderTree.Node) -> CGRect {
+        let start = key == .name ? ListLayout(depth: node.depth, height: bounds.height).text : 6
+        return CGRect(x: start, y: 0, width: max(0, bounds.width - start - 5), height: bounds.height - 1)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let look, let node else { return }
         let selected = (superview as? NSTableRowView)?.isSelected == true
         let p = look.skin.palette, font = look.font(.views), layout = ListLayout(depth: node.depth, height: bounds.height)
-        let start = key == .name ? layout.text : 6
         if key == .name, node.isExpandable { look.skin.drawTriangle(in: layout.triangle, expanded: node.isExpanded) }
         icon?.drawIcon(in: layout.icon, selected: selected)
         if hidesName { return }
@@ -444,13 +486,11 @@ final class ListCellView: NSView {
         let color = node.item == nil ? p.inactiveText : isCut ? row : p.text
         let string = SkinText.attributed(text, font: font, color: color, alignment: key == .size ? .right : .left,
                                          slanted: key == .name && node.item?.isAlias == true)
-        let area = CGRect(x: start, y: 0, width: max(0, bounds.width - start - 5), height: bounds.height - 1)
-        if isCut {
-            let height = SkinText.lineHeight(font), width = min(area.width, SkinText.width(string, font: font))
+        if isCut, let nameBox {
             p.selection.setFill()
-            CGRect(x: area.minX - 1, y: floor((area.height - height) / 2), width: width + 2, height: height).fill()
+            nameBox.fill()
         }
-        SkinText.drawLine(string, in: area, font: font)
+        SkinText.drawLine(string, in: textArea(node), font: font)
     }
 }
 

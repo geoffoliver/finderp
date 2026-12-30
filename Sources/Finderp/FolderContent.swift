@@ -29,6 +29,15 @@ extension NSResponder {
 }
 
 extension NSEvent {
+    /// Whether a press that ended with `up` moved too far to be a click.
+    func becameDrag(endingWith up: NSEvent?) -> Bool {
+        guard let up, up.type == .leftMouseUp, up.windowNumber == windowNumber else { return false }
+        return hypot(up.locationInWindow.x - locationInWindow.x, up.locationInWindow.y - locationInWindow.y) > 4
+    }
+
+    /// One click with no modifier keys.
+    var isPlainClick: Bool { clickCount == 1 && modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty }
+
     /// Return or Enter, on its own.
     var isPlainReturn: Bool {
         (specialKey == .carriageReturn || specialKey == .enter) && modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty

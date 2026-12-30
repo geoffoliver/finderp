@@ -154,10 +154,13 @@ public final class FolderTree {
     }
 
     /// Keeps a folder expanded after it is renamed or moved within this one.
-    /// Call before the new name has been read.
+    /// Call after the change, before the new name has been read.
     public func relocate(_ old: URL, to new: URL) {
         guard let from = key(for: old), let to = key(for: new) else { return }
         remembered = Set(remembered.map { $0 == from || $0.hasPrefix(from + "/") ? to + $0.dropFirst(from.count) : $0 })
+        // An older reading would lack the new name, and so forget it.
+        let parent = to.lastIndex(of: "/").map { String(to[..<$0]) }
+        (parent == nil ? root : parent.flatMap { open[$0]?.model })?.restartReading()
     }
 
     private func key(for url: URL) -> String? {

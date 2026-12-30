@@ -1,8 +1,9 @@
 # Finderp: design and plan
 
 Status: **approved by Geoff 2026-12-29.** Stage 1 and the Mac OS 9 look are done.
-**Stage 1b, folder expansion and the list view's look, is built and waiting for
-Geoff to try it.** See [list-view.md](list-view.md). Next is Stage 2.
+**Stage 1b, folder expansion and the list view's look, is done; Geoff
+tried it on 2026-12-30.** See [list-view.md](list-view.md).
+**Stage 2 is under way: see [stage-2.md](stage-2.md).** Its engine (2a) is done; next is 2b.
 Written 2026-12-29.
 
 ## What this is and why
@@ -129,7 +130,7 @@ Tests: `FinderpCoreTests` and `FinderpSkinTests`.
   lists, and a skinned `NSScroller`, all inside `NSScrollView`.
 - A `Skin` supplies metrics, palette, fonts and drawing functions. Switching
   skin redraws open windows without a restart and preserves selection.
-- Right-click menus are real `NSMenu`s so Services, sharing and accessibility
+- Right-click menus are real `NSMenu`s so keyboard control and accessibility
   work. Skinning their appearance is optional later work.
 
 ### Fonts
@@ -221,9 +222,13 @@ you left it, and it looks right beside the Mac OS 9 screenshot.
 3. Copy/paste and drag and drop, within Finderp and to and from other apps:
    move within a volume, copy across volumes, Option copies, Cmd moves,
    spring-loaded folders.
-4. Right-click menus for items, multiple items, empty space and volumes,
-   including Open With, Quick Look, Get Info, Share, Services and labels.
-   **Keep them simple, and settle the details with Geoff first** (2026-12-29).
+4. Right-click menus, kept simple. Contents approved by Geoff 2026-12-30:
+   - File or folder: Open, Open With, Get Info, Quick Look, Rename,
+     Duplicate, Make Alias, Label, Move to Trash.
+   - Empty space: New Folder, Paste, View, Get Info.
+   - No Share or Services.
+   - Not yet discussed: several selected items, and volumes. Propose
+     cut-down versions of the item menu in the Stage 2 brief.
 5. Get Info window, Quick Look, progress and conflict windows.
 6. Trash window and Empty Trash with confirmation.
 7. Labels are the Mac's own tags: show them on icons and in lists, set them

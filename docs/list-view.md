@@ -1,7 +1,6 @@
 # Stage 1b: folder expansion and the list view's look
 
-Status: **built 2026-12-29, waiting for Geoff to try it.**
-Next after that is Stage 2 in [plan.md](plan.md), which needs its own brief first.
+Status: **done. Geoff tried it on 2026-12-30.** Next is [stage-2.md](stage-2.md).
 
 ## How it works
 

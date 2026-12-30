@@ -15,6 +15,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/Finderp" "$app/Contents/MacOS/Finderp"
 cp scripts/Info.plist "$app/Contents/Info.plist"
+cp finderp.icns "$app/Contents/Resources/finderp.icns"
 
 identity=${FINDERP_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk '/Apple Development/ { print $2; exit }')}
 if [ -z "$identity" ]; then

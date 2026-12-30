@@ -3,7 +3,8 @@
 Expands Stage 3 of [plan.md](plan.md), which stays the authority on behaviour.
 Stage 3 is approved. Tests are written before the code they cover.
 
-**Status: 3a is built, tested and committed (2026-12-30). Geoff is still trying it.
+**Status: 3a is built, tested and committed (2026-12-30). Geoff tried
+ejecting and it worked.
 3b is next. 3b and 3c are not started.**
 
 ## Pieces
@@ -66,9 +67,10 @@ Each ends with a working app and is a good place to clear.
   clear error, and the rest of the app stays responsive.
 - Needs Geoff: a Windows or Samba share to test with, then a Mac.
 
-## To try by hand (3a)
+## Tried by hand (3a)
 
-Eject from the File menu, the right-click menu and Cmd-E, with a real USB stick or a
+Geoff tried ejecting on 2026-12-30 and said it looked good, without saying which of
+these were covered: eject from the File menu, the right-click menu and Cmd-E, with a real USB stick or a
 disk image; dragging a disk to the Trash in the Dock and to the Trash window; a disk
 with an open document; and the free space in the strip.
 

@@ -4,6 +4,7 @@ import FinderpSkin
 
 final class ListViewController: NSViewController, FolderContent, NSOutlineViewDataSource, NSOutlineViewDelegate {
     var onOpen: (([FileItem]) -> Void)?
+    var onSelectionChange: (() -> Void)?
     var contextMenu: ((Bool) -> NSMenu)?
     let renamer: Renamer
     var onSort: ((FolderSort) -> Void)?
@@ -289,6 +290,8 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
         if !isSettingUp { onSort?(table.sort) }
     }
 
+    func outlineViewSelectionDidChange(_ notification: Notification) { if !isMatching { onSelectionChange?() } }
+
     // VoiceOver expands rows through the table itself.
     func outlineViewItemDidExpand(_ notification: Notification) { tableChanged(notification, expanded: true) }
     func outlineViewItemDidCollapse(_ notification: Notification) { tableChanged(notification, expanded: false) }
@@ -374,6 +377,7 @@ final class ListOutlineView: NSOutlineView {
         return contextMenu(true)
     }
 
+    private var lastTyped = -TimeInterval.infinity
     /// The time of a click that also brought the window forward.
     private var firstClick: TimeInterval?
 
@@ -426,7 +430,10 @@ final class ListOutlineView: NSOutlineView {
     override func keyDown(with event: NSEvent) {
         willType()
         if event.isPlainReturn { return renameByKey() }
+        // A space soon after a letter is part of a name being typed.
+        if event.isPlainSpace, event.timestamp - lastTyped > 1 { return quickLookByKey() }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if modifiers.isSubset(of: .shift), event.specialKey == nil { lastTyped = event.timestamp }
         guard modifiers.isSubset(of: .option), let key = event.specialKey, key == .leftArrow || key == .rightArrow else { return super.keyDown(with: event) }
         let folders = selectedRowIndexes.compactMap { node(at: $0) }.filter(\.isExpandable)
         if !folders.isEmpty { onExpand?(folders, key == .rightArrow, modifiers == .option) }
@@ -570,7 +577,7 @@ final class ListCellView: NSView {
         let selected = (superview as? NSTableRowView)?.isSelected == true || isDropTarget
         let p = look.skin.palette, font = look.font(.views), layout = ListLayout(depth: node.depth, height: bounds.height)
         if key == .name, node.isExpandable { look.skin.drawTriangle(in: layout.triangle, expanded: node.isExpanded) }
-        icon?.drawIcon(in: layout.icon, selected: selected, dimmed: node.item?.isHidden == true)
+        icon?.drawIcon(in: layout.icon, selected: selected, dimmed: node.item?.isHidden == true, tint: Labels.color(node.item?.labelColor ?? 0))
         if hidesName { return }
         // As in Mac OS 9, a selected name is cut out of its box, showing the row.
         let isCut = selected && key == .name

@@ -99,14 +99,28 @@ final class IconStore {
 
 extension NSImage {
     /// Draws the right way up in a flipped view. Selected icons are darkened,
-    /// and those of hidden items are paler.
-    func drawIcon(in rect: CGRect, selected: Bool, dimmed: Bool = false) {
+    /// those of hidden items are paler, and `tint` is a label's colour.
+    func drawIcon(in rect: CGRect, selected: Bool, dimmed: Bool = false, tint: NSColor? = nil) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
         defer { context.restoreGState() }
         if dimmed { context.setAlpha(0.5) }
         context.beginTransparencyLayer(in: rect, auxiliaryInfo: nil)
         draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+        if let tint {
+            // White becomes the colour and black stays black, as in Mac OS 9.
+            // Most of the icon's own colour goes first, or blue folders would
+            // turn a yellow label green.
+            context.saveGState()
+            context.setBlendMode(.saturation)
+            context.setFillColor(gray: 0.5, alpha: 0.85)
+            context.fill(rect)
+            context.setBlendMode(.multiply)
+            context.setFillColor(tint.cgColor)
+            context.fill(rect)
+            context.restoreGState()
+            draw(in: rect, from: .zero, operation: .destinationIn, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+        }
         if selected {
             NSColor(deviceWhite: 0, alpha: 0.5).setFill()
             rect.fill(using: .sourceAtop)

@@ -19,6 +19,11 @@ enum MainMenu {
             item.representedObject = object
             return item
         }
+        func holder(_ title: String, _ submenu: NSMenu) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = submenu
+            return item
+        }
         func arrow(_ code: Int) -> String { String(UnicodeScalar(UInt32(code))!) }
         typealias Folder = FolderWindowController
 
@@ -34,7 +39,11 @@ enum MainMenu {
             item("New Window", #selector(AppDelegate.newWindow(_:)), "n"),
             item("New Folder", #selector(Folder.newFolder(_:)), "n", [.command, .shift]),
             item("Open", #selector(Folder.openSelection(_:)), "o"),
+            holder("Open With", OpenWithMenu { NSApp.mainWindow?.windowController as? Folder }),
             item("Close Window", #selector(NSWindow.performClose(_:)), "w"), .separator(),
+            item("Get Info", #selector(Folder.getInfo(_:)), "i"),
+            item("Quick Look", #selector(Folder.quickLook(_:)), "y"),
+            holder("Label", Labels.menu(target: nil)), .separator(),
             item("Rename", #selector(Folder.renameSelection(_:)), "\r", []),
             item("Duplicate", #selector(Folder.duplicateSelection(_:)), "d"),
             item("Make Alias", #selector(Folder.makeAlias(_:)), "a", [.command, .control]), .separator(),

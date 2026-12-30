@@ -9,6 +9,7 @@ protocol FolderContent: NSViewController {
     /// The size that would show everything, including scroll bars.
     var idealSize: CGSize { get }
     var onOpen: (([FileItem]) -> Void)? { get set }
+    var onSelectionChange: (() -> Void)? { get set }
     /// The menu for a right click, on the selected items or on empty space.
     var contextMenu: ((_ onItems: Bool) -> NSMenu)? { get set }
     var renamer: Renamer { get }
@@ -60,6 +61,11 @@ extension NSResponder {
     func renameByKey() { _ = nextResponder?.tryToPerform(#selector(FolderWindowController.renameSelection(_:)), with: nil) }
 }
 
+extension NSResponder {
+    /// The same for Quick Look.
+    func quickLookByKey() { _ = nextResponder?.tryToPerform(#selector(FolderWindowController.quickLook(_:)), with: nil) }
+}
+
 extension NSEvent {
     /// Whether a press that ended with `up` moved too far to be a click.
     func becameDrag(endingWith up: NSEvent?) -> Bool {
@@ -69,6 +75,9 @@ extension NSEvent {
 
     /// One click with no modifier keys.
     var isPlainClick: Bool { clickCount == 1 && modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty }
+
+    /// The space bar, on its own.
+    var isPlainSpace: Bool { characters == " " && modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty }
 
     /// Return or Enter, on its own.
     var isPlainReturn: Bool {

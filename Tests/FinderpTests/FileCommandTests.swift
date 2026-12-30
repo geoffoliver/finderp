@@ -426,7 +426,7 @@ extension WindowTests { @MainActor @Suite(.serialized) final class FileCommandTe
         c.content.selectedURLs = [try #require(c.tree.root.items.first { $0.url.path == "/" }).url]
         #expect(!isEnabled(#selector(FolderWindowController.renameSelection(_:)), c) && !isEnabled(#selector(FolderWindowController.moveToTrash(_:)), c))
         #expect(!isEnabled(#selector(FolderWindowController.newFolder(_:)), c))
-        #expect(c.contextMenu(onItems: true).items.map(\.title) == ["Open"])
+        #expect(c.contextMenu(onItems: true).items.map(\.title) == ["Open", "Get Info"])
         finish()
     }
 
@@ -445,13 +445,13 @@ extension WindowTests { @MainActor @Suite(.serialized) final class FileCommandTe
         let point = view.convert(window.convertPoint(fromScreen: CGPoint(x: icon.midX, y: icon.midY)), from: nil)
         func titles(_ menu: NSMenu?) -> [String] { menu?.items.filter { !$0.isSeparatorItem }.map(\.title) ?? [] }
 
-        #expect(titles(try rightClick(point, in: view, c)) == ["Open", "Copy", "Rename", "Duplicate", "Make Alias", "Move to Trash"])
+        #expect(titles(try rightClick(point, in: view, c)) == ["Open", "Open With", "Get Info", "Quick Look", "Copy", "Rename", "Duplicate", "Make Alias", "Label", "Move to Trash"])
         #expect(selected(c) == ["one.txt"])
         select("one.txt", "two.txt", in: c)
-        #expect(titles(try rightClick(point, in: view, c)) == ["Open", "Copy", "Duplicate", "Make Alias", "Move to Trash"])
+        #expect(titles(try rightClick(point, in: view, c)) == ["Open", "Open With", "Get Info", "Quick Look", "Copy", "Duplicate", "Make Alias", "Label", "Move to Trash"])
         #expect(selected(c) == ["one.txt", "two.txt"])
         let empty = CGPoint(x: 200, y: view.bounds.maxY - 10)
-        #expect(titles(try rightClick(empty, in: view, c)) == ["New Folder", "Paste", "View"])
+        #expect(titles(try rightClick(empty, in: view, c)) == ["New Folder", "Paste", "View", "Get Info"])
         #expect(selected(c).isEmpty)
         finish()
     }

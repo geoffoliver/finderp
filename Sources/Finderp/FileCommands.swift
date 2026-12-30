@@ -204,6 +204,7 @@ extension UndoRecord.Action {
         case .rename: "Rename"
         case .newFolder: "New Folder"
         case .trash: "Move to Trash"
+        case .label: "Label"
         }
     }
 }
@@ -219,6 +220,7 @@ private extension FileOperation {
         case .newFolder: "made"
         case .trash: "moved to the Trash"
         case .deletePermanently: "deleted"
+        case .label: "labelled"
         case .undo: "put back"
         }
     }

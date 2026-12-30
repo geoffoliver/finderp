@@ -19,6 +19,8 @@ public struct FileItem: Sendable, Hashable, Identifiable {
     /// True for a disk or share that appears here as a folder.
     public let isVolume: Bool
     public let tags: [String]
+    /// macOS's number for the label colour to show, or 0 for none.
+    public let labelColor: Int
 
     public var id: URL { url }
     public var isPackage: Bool { kind == .package || kind == .application }
@@ -26,7 +28,7 @@ public struct FileItem: Sendable, Hashable, Identifiable {
     public init(
         url: URL, name: String, kind: ItemKind, kindDescription: String, size: Int64? = nil,
         created: Date? = nil, modified: Date? = nil, isAlias: Bool = false, isHidden: Bool = false,
-        isVolume: Bool = false, tags: [String] = []
+        isVolume: Bool = false, tags: [String] = [], labelColor: Int = 0
     ) {
         self.url = url
         self.name = name
@@ -39,6 +41,7 @@ public struct FileItem: Sendable, Hashable, Identifiable {
         self.isHidden = isHidden
         self.isVolume = isVolume
         self.tags = tags
+        self.labelColor = labelColor
     }
 
     static let resourceKeys: [URLResourceKey] = [
@@ -55,11 +58,16 @@ public struct FileItem: Sendable, Hashable, Identifiable {
             else if isDirectory, v.isPackage == true { .package }
             else if isDirectory { .folder }
             else { .document }
+        // Most items have no tags, so only those that do are looked at closely.
+        // For a link, macOS gives the tags of its original instead.
+        let mayHaveTags = v.tagNames?.isEmpty == false || v.isAliasFile == true
+        let state = mayHaveTags ? try? TagStore.read(url) : nil
         self.init(
             url: url, name: v.localizedName ?? url.lastPathComponent, kind: kind,
             kindDescription: v.localizedTypeDescription ?? "Document",
             size: isDirectory ? nil : v.fileSize.map(Int64.init),
             created: v.creationDate, modified: v.contentModificationDate,
-            isAlias: v.isAliasFile ?? false, isHidden: v.isHidden ?? false, isVolume: v.isVolume ?? false, tags: v.tagNames ?? [])
+            isAlias: v.isAliasFile ?? false, isHidden: v.isHidden ?? false, isVolume: v.isVolume ?? false, tags: state?.tags.map(\.name) ?? [],
+            labelColor: state?.color ?? 0)
     }
 }

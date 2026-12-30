@@ -3,7 +3,7 @@
 Status: **approved by Geoff 2026-12-29.** Stage 1 and the Mac OS 9 look are done.
 **Stage 1b, folder expansion and the list view's look, is done; Geoff
 tried it on 2026-12-30.** See [list-view.md](list-view.md).
-**Stage 2 is under way: see [stage-2.md](stage-2.md).** 2a to 2c (engine, commands, copy/paste, drag and drop) are done; next is 2d.
+**Stage 2 is under way: see [stage-2.md](stage-2.md).** 2a to 2d are built (engine, commands, copy/paste, drag and drop, labels, Quick Look, Get Info, Open With) and tried by Geoff. Next is 2e, the Trash window.
 Written 2026-12-29.
 
 ## What this is and why
@@ -228,7 +228,7 @@ you left it, and it looks right beside the Mac OS 9 screenshot.
    - Empty space: New Folder, Paste, View, Get Info.
    - No Share or Services.
    - Several items, and disks: also approved; see [stage-2.md](stage-2.md).
-5. Get Info window, Quick Look, progress and conflict windows.
+5. Get Info (Apple's own window), Quick Look, progress and conflict windows.
 6. Trash window and Empty Trash with confirmation.
 7. Labels are the Mac's own tags: show them on icons and in lists, set them
    from menus, and never keep a separate list (Geoff, 2026-12-29).

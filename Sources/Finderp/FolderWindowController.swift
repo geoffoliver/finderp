@@ -1,6 +1,7 @@
 import AppKit
 import FinderpCore
 import FinderpSkin
+import Quartz
 import SystemConfiguration
 
 /// One open folder.
@@ -8,6 +9,9 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     let folder: URL
     var onOpen: (([FileItem]) -> Void)?
     var onOpenFolder: ((URL) -> Void)?
+    /// Opens items with an application, or asks which if it is nil.
+    var onOpenWith: (([FileItem], URL?) -> Void)?
+    var onInfo: (([URL]) -> Void)?
     var onClose: (() -> Void)?
     /// A drag was held over a folder here.
     var onSpring: ((URL) -> Void)?
@@ -129,6 +133,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     private func install(_ content: any FolderContent) {
         content.onOpen = { [weak self] in self?.onOpen?($0) }
+        content.onSelectionChange = { [weak self] in self?.updatePreview() }
         content.drop = drop
         content.onTrash = { [weak self] in self?.run(.trash($0)) }
         content.contextMenu = { [weak self] in self?.contextMenu(onItems: $0) ?? NSMenu() }
@@ -153,6 +158,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         let selection = content.selectedURLs
         content.show(tree)
         showAwaited(selectionBefore: selection)
+        updatePreview()
         if tree.expandedFolders != savedExpansion { stateChanged() }
         container.availableBytes = model.availableBytes
         switch model.phase {
@@ -172,6 +178,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         install(content)
         content.show(tree)
         content.selectedURLs = selection
+        updatePreview()
         stateChanged()
     }
 
@@ -333,15 +340,27 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             item.representedObject = object
             menu.addItem(item)
         }
+        func addMenu(_ title: String, _ submenu: NSMenu) {
+            let holder = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            holder.submenu = submenu
+            menu.addItem(holder)
+        }
         if onItems {
             add("Open", #selector(openSelection(_:)), to: menu)
             let items = tree.items(at: content.selectedURLs)
-            if items.contains(where: \.isVolume) { return menu }
+            if items.contains(where: \.isVolume) {
+                add("Get Info", #selector(getInfo(_:)), to: menu)
+                return menu
+            }
+            addMenu("Open With", OpenWithMenu { [weak self] in self })
+            add("Get Info", #selector(getInfo(_:)), to: menu)
+            add("Quick Look", #selector(quickLook(_:)), to: menu)
             menu.addItem(.separator())
             add("Copy", #selector(copy(_:)), to: menu)
             if items.count == 1 { add("Rename", #selector(renameSelection(_:)), to: menu) }
             add("Duplicate", #selector(duplicateSelection(_:)), to: menu)
             add("Make Alias", #selector(makeAlias(_:)), to: menu)
+            addMenu("Label", Labels.menu(target: self))
             menu.addItem(.separator())
             add("Move to Trash", #selector(moveToTrash(_:)), to: menu)
         } else {
@@ -352,11 +371,85 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             add("as List", #selector(viewAsList(_:)), to: view)
             view.addItem(.separator())
             for key in [SortKey.name, .modified, .size, .kind] { add("Sort by \(key.title)", #selector(sortBy(_:)), to: view, key.rawValue) }
-            let holder = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
-            holder.submenu = view
-            menu.addItem(holder)
+            addMenu("View", view)
+            add("Get Info", #selector(getInfo(_:)), to: menu)
         }
         return menu
+    }
+
+    // MARK: Looking at items
+
+    /// The selected items, or none if commands are off just now.
+    var usableItems: [FileItem] { isShaded || content.renamer.url != nil ? [] : tree.items(at: content.selectedURLs) }
+
+    @objc func openWithApp(_ sender: NSMenuItem) { if let app = sender.representedObject as? URL { openUsable(with: app) } }
+    @objc func openWithOther(_ sender: Any?) { openUsable(with: nil) }
+    private func openUsable(with app: URL?) {
+        let items = usableItems
+        if items.isEmpty { NSSound.beep() } else { onOpenWith?(items, app) }
+    }
+
+    /// The selected items, or else this folder.
+    private var infoURLs: [URL] {
+        if isShaded || content.renamer.url != nil { return [] }
+        let items = usableItems
+        return !items.isEmpty ? items.map(\.url) : FolderPath.isComputer(folder) ? [] : [folder]
+    }
+    @objc func getInfo(_ sender: Any?) {
+        let urls = infoURLs
+        if urls.isEmpty { NSSound.beep() } else { onInfo?(urls) }
+    }
+
+    @objc func setLabel(_ sender: NSMenuItem) {
+        guard let tag = Labels.tag(sender.tag) else { return change { .label($0, .clear) } }
+        let isOnAll = labelState(sender.tag) == .on
+        change { .label($0, isOnAll ? .remove(name: tag.name) : .add(tag)) }
+    }
+
+    private func labelState(_ number: Int) -> NSControl.StateValue {
+        let items = usableItems
+        guard !items.isEmpty else { return .off }
+        guard let tag = Labels.tag(number) else { return items.allSatisfy { $0.labelColor == 0 } ? .on : .off }
+        let count = items.count { $0.tags.contains(tag.name) }
+        return count == 0 ? .off : count == items.count ? .on : .mixed
+    }
+
+    // MARK: Quick Look
+
+    /// Replaced in tests, which should not show Apple's panel.
+    var togglePreview: () -> Void = {
+        guard let panel = QLPreviewPanel.shared() else { return }
+        if panel.isVisible { panel.orderOut(nil) } else { panel.makeKeyAndOrderFront(nil) }
+    }
+    /// The panel while it is showing this window's items.
+    private weak var preview: QLPreviewPanel?
+    private(set) var previewed: [FileItem] = []
+
+    @objc func quickLook(_ sender: Any?) { if canQuickLook { togglePreview() } else { NSSound.beep() } }
+    private var canQuickLook: Bool { !usableItems.isEmpty || preview != nil }
+
+    private func updatePreview() {
+        guard let preview else { return }
+        let new = usableItems
+        guard new != previewed else { return }
+        previewed = new
+        preview.reloadData()
+    }
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            previewed = usableItems
+            preview = panel
+            panel.dataSource = self
+            panel.delegate = self
+        }
+    }
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            preview = nil
+            previewed = []
+        }
     }
 
     // MARK: Menu commands
@@ -379,6 +472,11 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         case #selector(newFolder(_:)): return canMakeFolder
         case #selector(copy(_:)): return canCopy
         case #selector(paste(_:)), #selector(moveHere(_:)): return canPaste
+        case #selector(getInfo(_:)): return !infoURLs.isEmpty
+        case #selector(quickLook(_:)): return canQuickLook
+        case #selector(setLabel(_:)):
+            item.state = labelState(item.tag)
+            return !changeable.isEmpty
         case #selector(renameSelection(_:)): return changeable.count == 1
         case #selector(duplicateSelection(_:)), #selector(makeAlias(_:)), #selector(moveToTrash(_:)): return !changeable.isEmpty
         case #selector(openEnclosingFolder(_:)): return FolderPath.enclosing(folder) != nil
@@ -407,6 +505,25 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 }
 
 extension FolderWindowController: NSMenuItemValidation {}
+
+extension FolderWindowController: @preconcurrency QLPreviewPanelDataSource, @preconcurrency QLPreviewPanelDelegate {
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { previewed.count }
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
+        previewed.indices.contains(index) ? previewed[index].url as NSURL : nil
+    }
+
+    /// Arrow keys choose other items while the panel has the keyboard.
+    func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
+        guard let event, event.type == .keyDown, let key = event.specialKey, [.upArrow, .downArrow, .leftArrow, .rightArrow].contains(key) else { return false }
+        content.focusView.keyDown(with: event)
+        return true
+    }
+
+    /// The panel grows from the item's icon and shrinks back to it.
+    func previewPanel(_ panel: QLPreviewPanel!, sourceFrameOnScreenFor item: (any QLPreviewItem)!) -> NSRect {
+        item?.previewItemURL.flatMap { iconFrame(for: $0) } ?? .zero
+    }
+}
 
 extension FolderWindowController: WindowUndoHandler {
     var undoTitle: String? { commands.undoTitle }

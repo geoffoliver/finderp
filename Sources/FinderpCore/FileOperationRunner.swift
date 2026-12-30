@@ -53,6 +53,9 @@ final class FileOperationRunner {
         case .deletePermanently(let urls):
             action = nil
             each(Self.outermost(urls), delete)
+        case .label(let urls, let change):
+            action = .label
+            each(urls) { url in try tag(url) { TagStore.State(tags: change.applied(to: $0.tags)) } }
         case .undo(let record):
             action = record.action
             undo(record)
@@ -320,6 +323,13 @@ final class FileOperationRunner {
         result.deleted.append(url)
     }
 
+    private func tag(_ url: URL, _ change: (TagStore.State) -> TagStore.State) throws {
+        let old = try TagStore.read(url), new = change(old)
+        if new == old { return }
+        try TagStore.write(new, to: url)
+        steps.append(.tag(url, old))
+    }
+
     // MARK: Undo
 
     private func undo(_ record: UndoRecord) {
@@ -328,7 +338,7 @@ final class FileOperationRunner {
         let sizes = measure(copied) { _ in true }
         var index = 0
         copyEach(steps.map { step in
-            switch step { case .move(let url, _), .remove(let url), .restore(_, let url): url }
+            switch step { case .move(let url, _), .remove(let url), .restore(_, let url), .tag(let url, _): url }
         }, sizes: sizes) { _ in
             defer { index += 1 }
             switch steps[index] {
@@ -336,6 +346,7 @@ final class FileOperationRunner {
                 _ = try FileTree.info(url)
                 guard let new = try trash.move(url) else { return }
                 self.steps.append(.restore(fromTrash: new, to: url))
+            case .tag(let url, let state): try tag(url) { _ in state }
             case .restore(let old, let url):
                 try moveExactly(old, to: url)
                 self.steps.append(.remove(url))

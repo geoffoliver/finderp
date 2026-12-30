@@ -4,7 +4,8 @@ Expands Stage 2 of [plan.md](plan.md), which stays the authority on behaviour.
 Stage 2 is approved. Tests are written before the code they cover.
 
 **Status: 2a and 2b are done, tested and tried by hand (2026-12-30). So is
-2c, apart from one later fix: see [Tried by hand](#tried-by-hand-2c). Next is 2d.**
+2c, and 2d apart from its new Get Info: see [Tried by hand](#tried-by-hand-2d). Next
+is 2e.**
 
 ## Pieces
 
@@ -141,6 +142,37 @@ spring-loaded folders, and a large copy with Stop, Undo and quitting. The dragge
 icons were too far from the pointer, because AppKit drags whole cells. `trim` in
 both views now leaves only the icon and name; Geoff has yet to try that.
 
+## How looking at items works (2d)
+
+- **Labels** are the Mac's tags. `TagStore` edits them where macOS keeps them,
+  because Apple's own call takes the colour from custom tags and labels a link's
+  original instead of the link. It also keeps the older single label in step.
+- Setting a label is a `FileOperation` like any other, so it can be undone.
+- `drawIcon(tint:)` colours icons as Mac OS 9 did. Most of the icon's own colour
+  goes first, or a yellow label would turn blue folders green.
+- **Open With** looks for applications each time its menu opens, off the main
+  thread. For several items it offers only what can open them all.
+- **Quick Look** is Apple's panel. The front folder window controls it, so it
+  follows the selection, and arrow keys choose other items while it is open.
+- **Get Info** is Apple's own window, at Geoff's request. Finder offers it to
+  other apps as the service "Finder/Show Info", which needs no permission. It
+  brings Finder forward, and the call waits for Finder to answer.
+
+Choices made in 2d, easy to change:
+
+- Choosing a label adds it, and choosing it again removes it, as in today's
+  Finder. An item with several shows the colour added last.
+- None removes every tag with a colour, and keeps tags without one.
+- With nothing selected, Get Info is about the window's own folder.
+- Space within a second of typing a letter is part of the name being typed.
+- Open With does not change which application is the default.
+
+## Tried by hand (2d)
+
+Geoff tried 2d on 2026-12-30, and it all worked. Get Info was then changed from a
+window of ours to Apple's; the service was tried on files, folders, a link and a
+disk, but not yet from Finderp's own menu.
+
 ## Hidden files
 
 Asked for by Geoff, 2026-12-30. View > Show Hidden Files, or Shift-Cmd-period,
@@ -173,12 +205,14 @@ long names and near window edges. Clicking a name to rename was added afterwards
 
 ## Checking
 
-`scripts/test.sh` runs everything (264 tests, about 45 seconds). The engine's
+`scripts/test.sh` runs everything (283 tests, about 20 seconds). It builds once,
+then runs separate parts at the same time. A new file with many window tests can
+be added to its list; until then its tests run in "rest". The engine's
 tests touch only their own temporary folders and small disk images, which they
 mount inside those folders. On 2026-12-30, six safety rules were broken on purpose
 in scratch copies (never overwrite, unchanged original, disks inside folders,
 putting back a replaced item, removing partial copies, replacing an enclosing
 folder). A test caught each one. The same was done
-for eight rules in 2c.
+for eight rules in 2c, and five about labels in 2d.
 
 Not tested: real servers (Stage 3), and disks formatted for Windows.

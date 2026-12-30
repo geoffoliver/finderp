@@ -4,6 +4,7 @@ import FinderpSkin
 
 final class IconViewController: NSViewController, FolderContent, NSCollectionViewDataSource, NSCollectionViewDelegate {
     var onOpen: (([FileItem]) -> Void)?
+    var onSelectionChange: (() -> Void)?
     var contextMenu: ((Bool) -> NSMenu)?
     let renamer: Renamer
 
@@ -30,6 +31,7 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
         for isLocal in [true, false] { collection.setDraggingSourceOperationMask(.offered, forLocal: isLocal) }
         collection.drop = { [weak self] in self?.drop }
         collection.itemAt = { [weak self] in if let self, items.indices.contains($0) { items[$0] } else { nil } }
+        collection.selectionChanged = { [weak self] in self?.onSelectionChange?() }
         collection.isSelectable = true
         collection.allowsMultipleSelection = true
         collection.backgroundColors = [look.skin.palette.content]
@@ -69,6 +71,10 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
         let frames = collection.selectionIndexPaths.sorted().compactMap { grid.layoutAttributesForItem(at: $0)?.frame }
         if let first = frames.first { collection.scrollToVisible(first) }
     }
+
+    // Clicks do not go through the collection's own property.
+    func collectionView(_ view: NSCollectionView, didSelectItemsAt paths: Set<IndexPath>) { onSelectionChange?() }
+    func collectionView(_ view: NSCollectionView, didDeselectItemsAt paths: Set<IndexPath>) { onSelectionChange?() }
 
     // MARK: Dragging
 
@@ -188,7 +194,10 @@ final class IconCollectionView: NSCollectionView {
     var didDrag = false
     /// Replaced in tests, which AppKit's mouse tracking would end.
     var track: ((NSEvent) -> Void)?
+    var selectionChanged: () -> Void = {}
+    override var selectionIndexPaths: Set<IndexPath> { didSet { if selectionIndexPaths != oldValue { selectionChanged() } } }
     private var typeSelect = TypeSelect()
+    private var lastTyped = -TimeInterval.infinity
     private var lead: Int?
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -247,9 +256,12 @@ final class IconCollectionView: NSCollectionView {
     override func keyDown(with event: NSEvent) {
         willType()
         if event.isPlainReturn { return renameByKey() }
+        // A space soon after a letter is part of a name being typed.
+        if event.isPlainSpace, event.timestamp - lastTyped > 1 { return quickLookByKey() }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option])
         if modifiers.isEmpty, let text = event.characters, let scalar = text.unicodeScalars.first,
-           scalar.value > 0x20, scalar.value != 0x7F, !(0xF700...0xF8FF).contains(scalar.value) {
+           scalar.value >= 0x20, scalar.value != 0x7F, !(0xF700...0xF8FF).contains(scalar.value) {
+            lastTyped = event.timestamp
             if let index = typeSelect.type(text, at: event.timestamp, names: names()) { select(index, extend: false) }
         } else {
             interpretKeyEvents([event])
@@ -401,7 +413,7 @@ final class IconCellView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let item, let look else { return }
-        icon?.drawIcon(in: iconRect, selected: isMarked, dimmed: item.isHidden)
+        icon?.drawIcon(in: iconRect, selected: isMarked, dimmed: item.isHidden, tint: Labels.color(item.labelColor))
         if hidesName { return }
         let (text, rect) = label(item, look)
         if isMarked {

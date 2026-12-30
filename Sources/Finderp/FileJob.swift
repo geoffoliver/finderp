@@ -43,13 +43,13 @@ extension FileOperation {
     var canTakeLong: Bool {
         switch self {
         case .copy, .move, .duplicate, .deletePermanently, .undo: true
-        case .makeAlias, .rename, .newFolder, .trash: false
+        case .makeAlias, .rename, .newFolder, .trash, .label: false
         }
     }
 
     private var items: [URL] {
         switch self {
-        case .copy(let urls, _), .move(let urls, _), .duplicate(let urls), .makeAlias(let urls), .trash(let urls), .deletePermanently(let urls): urls
+        case .copy(let urls, _), .move(let urls, _), .duplicate(let urls), .makeAlias(let urls), .trash(let urls), .deletePermanently(let urls), .label(let urls, _): urls
         case .rename(let url, _), .newFolder(let url): [url]
         case .undo: []
         }
@@ -67,6 +67,7 @@ extension FileOperation {
         case .newFolder: "Making a folder in \(what)"
         case .trash: "Moving \(what) to the Trash"
         case .deletePermanently: "Deleting \(what)"
+        case .label: "Labelling \(what)"
         case .undo(let record): "Undoing \(record.action.title)"
         }
     }

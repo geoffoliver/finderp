@@ -1,6 +1,7 @@
 import AppKit
 import FinderpCore
 import FinderpSkin
+import UniformTypeIdentifiers
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -133,14 +134,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Opening
 
     private func open(_ items: [FileItem]) {
-        if items.count > 10 {
-            let alert = NSAlert()
-            alert.messageText = "Open \(items.count) items?"
-            alert.addButton(withTitle: "Open")
-            alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-        }
+        guard Self.agrees(toOpen: items.count, "items") else { return }
         for item in items { open(item.url, from: iconFrame(of: item.url)) }
+    }
+
+    /// Asks first if that is a lot.
+    private static func agrees(toOpen count: Int, _ what: String) -> Bool {
+        if count <= 10 { return true }
+        let alert = NSAlert()
+        alert.messageText = "Open \(count) \(what)?"
+        alert.addButton(withTitle: "Open")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    private static func explain(_ name: String, _ error: any Error) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "“\(name)” can’t be opened."
+        alert.informativeText = error.localizedDescription
+        alert.runModal()
+    }
+
+    private func open(_ items: [FileItem], with app: URL?) {
+        guard let app = app ?? Self.chooseApp() else { return }
+        Task {
+            var files: [URL] = []
+            for item in items {
+                do {
+                    switch try await ItemOpener.resolve(item.url) { case .folder(let url), .launch(let url): files.append(url) }
+                } catch { Self.explain(item.name, error) }
+            }
+            guard !files.isEmpty else { return }
+            do { _ = try await NSWorkspace.shared.open(files, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) } catch {
+                Self.explain(files.count == 1 ? files[0].nameWithoutDisk : "\(files.count) items", error)
+            }
+        }
+    }
+
+    private static func chooseApp() -> URL? {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        panel.message = "Choose an application to open this with."
+        panel.prompt = "Open"
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    /// Apple's own Get Info windows, which Finder offers to other apps.
+    func showInfo(_ urls: [URL]) {
+        guard Self.agrees(toOpen: urls.count, "Info windows") else { return }
+        if !askForInfo(urls) { commands.tell("Get Info could not be opened.", "Apple’s Finder shows it, and did not respond.") }
+    }
+
+    /// Replaced in tests, which should not open Finder's windows.
+    var askForInfo: ([URL]) -> Bool = { urls in
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        return board.writeObjects(urls as [NSURL]) && NSPerformService("Finder/Show Info", board)
     }
 
     private func open(_ url: URL, from icon: CGRect? = nil) {
@@ -151,11 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case .launch(let file): _ = try await NSWorkspace.shared.open(file, configuration: NSWorkspace.OpenConfiguration())
                 }
             } catch {
-                let alert = NSAlert()
-                alert.alertStyle = .warning
-                alert.messageText = "“\(url.nameWithoutDisk)” can’t be opened."
-                alert.informativeText = error.localizedDescription
-                alert.runModal()
+                Self.explain(url.nameWithoutDisk, error)
             }
         }
     }
@@ -223,6 +271,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let id = folder.standardizedFileURL.path
         let controller = FolderWindowController(folder: folder, state: state, look: look, preferences: preferences, commands: commands)
         controller.onOpen = { [weak self] in self?.open($0) }
+        controller.onOpenWith = { [weak self] in self?.open($0, with: $1) }
+        controller.onInfo = { [weak self] in self?.showInfo($0) }
         controller.onOpenFolder = { [weak self] in self?.openFolder($0) }
         controller.onSpring = { [weak self] in self?.spring($0) }
         controller.onDragEnter = { [weak self] in self?.springs.entered(id) }

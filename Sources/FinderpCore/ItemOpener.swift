@@ -34,6 +34,15 @@ public enum ItemOpener {
         if case .folder = try? target(for: url, quietly: true) { true } else { false }
     }
 
+    /// Where an alias ends, or the item itself. Nil if nothing is there. Also
+    /// never asks anything, and also reads the disk.
+    public static func original(of url: URL) -> URL? {
+        switch try? target(for: url, quietly: true) {
+        case .folder(let found), .launch(let found): found
+        case nil: nil
+        }
+    }
+
     static func target(for url: URL, quietly: Bool = false) throws -> OpenTarget {
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .isAliasFileKey]
         var current = url.standardizedFileURL

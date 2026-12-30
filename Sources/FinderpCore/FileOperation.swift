@@ -13,17 +13,34 @@ public enum FileOperation: Sendable, Equatable {
     case trash([URL])
     /// Cannot be undone. Ask first.
     case deletePermanently([URL])
+    case label([URL], LabelChange)
     case undo(UndoRecord)
+}
+
+public enum LabelChange: Sendable, Equatable {
+    case add(FileTag)
+    case remove(name: String)
+    /// Takes away every tag that has a colour.
+    case clear
+
+    func applied(to tags: [FileTag]) -> [FileTag] {
+        switch self {
+        case .add(let tag): tags.contains { $0.name == tag.name } ? tags : tags + [tag]
+        case .remove(let name): tags.filter { $0.name != name }
+        case .clear: tags.filter { $0.color == 0 }
+        }
+    }
 }
 
 /// How to reverse an operation. Reversing gives another record, for Redo.
 public struct UndoRecord: Sendable, Equatable {
-    public enum Action: Sendable { case copy, move, duplicate, makeAlias, rename, newFolder, trash }
+    public enum Action: Sendable { case copy, move, duplicate, makeAlias, rename, newFolder, trash, label }
     enum Step: Sendable, Equatable {
         case move(from: URL, to: URL)
         /// Moves something the operation made to the Trash.
         case remove(URL)
         case restore(fromTrash: URL, to: URL)
+        case tag(URL, TagStore.State)
     }
 
     /// What was first done, for "Undo Move" and "Redo Move".
@@ -43,7 +60,7 @@ public struct UndoRecord: Sendable, Equatable {
             switch step {
             case .move(let now, let before): Relocation(old: before, new: now)
             case .restore(_, let before): Relocation(old: before, new: nil)
-            case .remove: nil
+            case .remove, .tag: nil
             }
         }
     }
@@ -53,7 +70,7 @@ public struct UndoRecord: Sendable, Equatable {
         Set(steps.flatMap { step in
             switch step {
             case .move(let now, let before): [now, before]
-            case .restore(_, let url), .remove(let url): [url]
+            case .restore(_, let url), .remove(let url), .tag(let url, _): [url]
             }
         }.map { $0.deletingLastPathComponent().standardizedFileURL.path })
     }

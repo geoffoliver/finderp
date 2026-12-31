@@ -106,7 +106,7 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
     /// Spacing measured from Mac OS 9, stretched for larger fonts.
     private var cellSize: CGSize {
         let size = iconSize
-        // Not measured: there is no capture of Mac OS 9's small icons yet.
+        // The wide spacing is measured from Mac OS 9 too. The tight one is ours.
         if isSmall { return CGSize(width: preferences.gridSpacing == .wide ? 192 : 160, height: max(preferences.gridSpacing == .wide ? 24 : 18, SkinText.lineHeight(look.font(.views)) + 4)) }
         return CGSize(width: size + (preferences.gridSpacing == .wide ? 96 : 64), height: max(size + 32, size + 19 + SkinText.lineHeight(look.font(.views))))
     }
@@ -587,7 +587,7 @@ final class IconCellView: NSView {
     /// The room for the name.
     static func nameSpace(_ size: CGFloat, isSmall: Bool, height: CGFloat, in cell: CGRect) -> CGRect {
         let icon = iconRect(size, isSmall: isSmall, in: cell)
-        return isSmall ? CGRect(x: icon.maxX + 2, y: floor(cell.midY - height / 2), width: cell.maxX - icon.maxX - 4, height: height)
+        return isSmall ? CGRect(x: icon.maxX, y: floor(cell.midY - height / 2), width: cell.maxX - icon.maxX - 2, height: height)
             : CGRect(x: cell.minX, y: icon.maxY, width: cell.width, height: height)
     }
     private var iconRect: CGRect { Self.iconRect(iconSize, isSmall: isSmall, in: bounds) }

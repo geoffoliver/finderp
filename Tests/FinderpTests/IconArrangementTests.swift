@@ -168,13 +168,35 @@ extension WindowTests.FileCommandTests {
         select("one.txt", in: c)
         c.renameSelection(nil)
         let editor = try #require(editor(c))
-        #expect(editor.frame.minX > at.x + 6 && abs(editor.frame.midY - at.y) <= 2)
+        #expect(editor.frame.minX >= at.x + 6 && abs(editor.frame.midY - at.y) <= 2)
         c.content.renamer.end(commit: false)
         try await WindowTests.snapshot(c, "icons-small")
         c.viewAsIcons(nil)
         c.window?.contentView?.layoutSubtreeIfNeeded()
         #expect(selected(c) == ["one.txt"])
         #expect(c.iconFrame(for: item("one.txt"))?.width == 32)
+        finish()
+    }
+
+    /// Measured from Mac OS 9: columns 192 apart, rows 24, icons 4 from the top, and names 18 from the icon's left.
+    @Test func smallIconsAreSpacedAsInMacOS9() async throws {
+        let c = try await icons(.sorted, .smallIcons), view = c.content.focusView, f = try frames(c)
+        #expect(f[1].minX - f[0].minX == 192 && f[0].minY - f[2].minY == 24)
+        view.layoutSubtreeIfNeeded()
+        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds)), scale = CGFloat(rep.pixelsWide) / view.bounds.width
+        view.cacheDisplay(in: view.bounds, to: rep)
+        func isDark(_ x: Int, _ y: Int) -> Bool {
+            // The view draws no background, so empty space is clear.
+            let color = rep.colorAt(x: Int((CGFloat(x) + 0.5) * scale), y: Int((CGFloat(y) + 0.5) * scale))?.usingColorSpace(.deviceRGB)
+            return color.map { $0.alphaComponent > 0.5 && $0.brightnessComponent < 0.5 } ?? false
+        }
+        let corner = view.convert(c.window!.convertPoint(fromScreen: CGPoint(x: f[0].minX, y: f[0].maxY)), from: nil), left = Int(corner.x), top = Int(corner.y)
+        #expect(top == 4)
+        // The first letter is the A of Alpha, whose capital is 8 tall.
+        let columns = (left + 17..<left + 40).filter { x in (top..<top + 16).contains { isDark(x, $0) } }
+        let rows = (top - 4..<top + 20).filter { y in (left + 17..<left + 24).contains { isDark($0, y) } }
+        #expect(columns.first == left + 18)
+        #expect(rows.first == top + 3 && rows.last == top + 10)
         finish()
     }
 

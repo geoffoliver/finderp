@@ -189,8 +189,10 @@ Choices made in 4e, easy to change:
   share their places.
 - as Small Icons has no shortcut.
 
-Not measured: the spacing of small icons (`cellSize`) is a guess, because there is no Mac OS 9
-capture of them. It needs one of an icon view with the small size chosen in View Options.
+Small icons in wide spacing are measured from a Mac OS 9 capture Geoff took on 2026-12-30, and
+`smallIconsAreSpacedAsInMacOS9` holds them to it: columns 192 apart, rows 24 (one gap of three
+was 23), icons 4 from the top, and names 18 from the icon's left edge. How far the first column
+is from the window's edge differs between captures, so that and the tight spacing are ours.
 
 Geoff said 4e "looks great" on 2026-12-30, without saying which of these were covered: dragging one and several icons with a real mouse, which tests cannot do,
 also while the window scrolls; a small nudge of a folder; Option-dragging; dragging in from
@@ -250,5 +252,5 @@ whether they are built into the app or read from a folder that anyone can add to
 
 ## Checking
 
-`scripts/test.sh` runs everything (447 tests, about 30 seconds). Plain `swift test` uses the
+`scripts/test.sh` runs everything (448 tests, about 30 seconds). Plain `swift test` uses the
 wrong toolchain and fails to build.

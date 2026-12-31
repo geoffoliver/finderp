@@ -54,6 +54,7 @@ which is outside the repository and for reference only.
 |---|---|
 | Folder | -3999 |
 | Network drive | -3972 |
+| Hard disk (added 2026-12-30, after 4d) | -3995 |
 | Trash, empty | -3993 |
 | Trash, full | -3984 |
 
@@ -63,7 +64,7 @@ which is outside the repository and for reference only.
   original goes into the repository, nor any scaled copy of one.
 - Other icons stay as they are. The open folder and the alias arrow are drawn to fit the
   folder, so check them against the new one.
-- Today every disk gets `drawDiskIcon`, servers included, so items and title bars must first
+- Every disk used to get `drawDiskIcon`, servers included, so items and title bars must first
   know which disks are servers, without asking a server that may be lost.
 - `drawTrashIcon` is used only in title bars and path menus. Showing full or empty needs a
   count of the Trash, which can need Full Disk Access. Without it, show the empty one.
@@ -72,8 +73,10 @@ which is outside the repository and for reference only.
 
 How it was built:
 
-- `PlatinumIcon` draws the four icons and `IconBrush` paints them, sharp up to 32 points and
-  smooth above. `build/icons.png` shows them all.
+- `PlatinumIcon` draws the icons and `IconBrush` paints them, sharp up to 32 points and
+  smooth above.
+- The hard disk and the network drive share one drawing of the drive (`drive`). It is used for
+  every local disk, external ones and disk images included.
 - `IconStore.drawn` makes each of the skin's icons at the size it is seen at.
 - `FileItem.isServer` comes from the system's list of disks. A window knows its own server
   (`titleIconKind`), so neither asks a server anything.
@@ -160,5 +163,5 @@ whether they are built into the app or read from a folder that anyone can add to
 
 ## Checking
 
-`scripts/test.sh` runs everything (420 tests, about 30 seconds). Plain `swift test` uses the
+`scripts/test.sh` runs everything (421 tests, about 30 seconds). Plain `swift test` uses the
 wrong toolchain and fails to build.

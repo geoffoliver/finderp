@@ -26,14 +26,14 @@ import Testing
             }
         }
     }
-    func item(isServer: Bool) -> FileItem {
-        FileItem(url: URL(fileURLWithPath: "/Nowhere/Thing"), name: "Thing", kind: .folder, kindDescription: "", isVolume: isServer, isServer: isServer)
+    func item(isVolume: Bool, isServer: Bool) -> FileItem {
+        FileItem(url: URL(fileURLWithPath: "/Nowhere/Thing"), name: "Thing", kind: .folder, kindDescription: "", isVolume: isVolume, isServer: isServer)
     }
 
     /// Small icons stay sharp and large ones detailed only if made at the size they are seen at.
     @Test(arguments: [16, 32, 64, 128], [1, 2]) func iconsAreDrawnForTheirSize(size: Int, scale: Int) throws {
-        for (icon, isServer) in [(PlatinumIcon.folder, false), (.server, true)] {
-            let image = IconStore.shared.icon(for: item(isServer: isServer), size: CGFloat(size), skin: skin) { _ in }
+        for (icon, isVolume, isServer) in [(PlatinumIcon.folder, false, false), (.disk, true, false), (.server, true, true)] {
+            let image = IconStore.shared.icon(for: item(isVolume: isVolume, isServer: isServer), size: CGFloat(size), skin: skin) { _ in }
             let seen = try pixels(size, scale: scale) { image.drawIcon(in: $0, selected: false) }, wanted = try pixels(size, scale: scale) { icon.draw(in: $0) }
             let difference = zip(seen, wanted).map { abs($0 - $1) }.max() ?? 255
             #expect(difference <= 3, "\(icon) differs by \(difference)")

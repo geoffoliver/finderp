@@ -30,7 +30,7 @@ import Testing
     @Test(arguments: PlatinumIcon.allCases, [64, 128]) func largeIconsAreNotEnlargedPixels(icon: PlatinumIcon, size: Int) {
         #expect(mixedBlocks(draw(icon, size)) > size)
     }
-    @Test(arguments: PlatinumIcon.allCases, [16, 32, 64, 128]) func iconsFillTheirHeightAndLeaveACornerClear(icon: PlatinumIcon, size: Int) {
+    @Test(arguments: PlatinumIcon.allCases.filter { $0 != .disk }, [16, 32, 64, 128]) func iconsFillTheirHeightAndLeaveACornerClear(icon: PlatinumIcon, size: Int) {
         let c = draw(icon, size), part = size / 16
         func hasInk(_ rows: Range<Int>) -> Bool { rows.contains { y in (0..<size).contains { pixel(c, $0, y)[3] > 200 } } }
         #expect(hasInk(0..<2 * part) && hasInk(size - part..<size))
@@ -50,8 +50,16 @@ import Testing
             for x in 0..<size where pixel(folder, x, y)[3] == 255 { #expect(pixel(open, x, y)[3] == 255, "\(x), \(y)") }
         }
     }
-    @Test(arguments: [16, 32, 64, 128]) func theServersLampIsGreenAboveRed(size: Int) {
-        let c = draw(.server, size), all = (0..<size).flatMap { y in (0..<size).map { ($0, y) } }
+    /// A drive is low and wide, so it sits on the ground with space above.
+    @Test(arguments: [16, 32, 64, 128]) func aDiskSitsAtTheBottom(size: Int) {
+        let c = draw(.disk, size)
+        func ink(_ rows: Range<Int>) -> Int { rows.reduce(0) { n, y in n + (0..<size).count { pixel(c, $0, y)[3] > 100 } } }
+        #expect(ink(0..<size * 13 / 32) == 0)
+        #expect(ink(size - size / 16..<size) > 0)
+        #expect(ink(size * 11 / 16..<size * 7 / 8) > size * size * 3 / 16 * 8 / 10)
+    }
+    @Test(arguments: [PlatinumIcon.disk, .server], [16, 32, 64, 128]) func aDrivesLampIsGreenAboveRed(icon: PlatinumIcon, size: Int) {
+        let c = draw(icon, size), all = (0..<size).flatMap { y in (0..<size).map { ($0, y) } }
         let green = all.filter { let p = pixel(c, $0.0, $0.1); return p[1] > 150 && p[0] < 60 && p[2] < 60 }
         let red = all.filter { let p = pixel(c, $0.0, $0.1); return p[0] > 150 && p[1] < 60 && p[2] < 60 }
         #expect(!green.isEmpty && !red.isEmpty)

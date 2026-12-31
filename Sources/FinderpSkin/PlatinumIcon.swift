@@ -4,12 +4,13 @@ import AppKit
 /// units wide, whatever size the icon is.
 @MainActor
 enum PlatinumIcon: CaseIterable {
-    case folder, server, trash, fullTrash
+    case folder, disk, server, trash, fullTrash
 
     func draw(in rect: CGRect) {
         IconBrush.paint(in: rect) { b in
             switch self {
             case .folder: Self.folder(b)
+            case .disk: Self.disk(b)
             case .server: Self.server(b)
             case .trash: Self.trash(b)
             case .fullTrash: Self.fullTrash(b)
@@ -78,26 +79,50 @@ enum PlatinumIcon: CaseIterable {
         b.fill(shape([(13, 17), (19, 17), (19, 21), (13, 21)]), metal(12, 19, dim: 0.8), edge: line, edgeWidth: 0.7)
         if !b.isTiny { b.fill(shape([(13, 21), (20, 21), (20, 27), (13, 27)]), .flat(grey(0, 0.3))) }
         b.fill(shape(b.isTiny ? [(12, 20), (20, 20), (20, 32), (12, 32)] : [(12, 20), (19, 20), (19, 26), (12, 26)]), metal(12, 19), edge: soft, edgeWidth: 0.8)
-        // The drive casts a thin shadow. Its top slopes away from a bright front edge.
+        // The drive casts a thin shadow.
         if !b.isTiny { b.fill(shape([(1, 17), (31.5, 17), (31.5, 19), (1, 19)]), .flat(grey(0, 0.3))) }
-        let body = Shade(from: CGPoint(x: 1, y: 0), to: CGPoint(x: 31, y: 0), stops: [(0, grey(0.93)), (0.3, grey(0.8)), (1, grey(0.38))])
-        b.fill(shape([(0, 8), (6, 2), (25, 2), (31, 8), (31, 18), (0, 18)]), body, edge: line)
-        let front = b.isTiny ? 8.0 : 9
-        b.fill(shape([(6, b.isTiny ? 4 : 3), (25, b.isTiny ? 4 : 3), (30, 8), (30, front), (1, front), (1, 8)]), Shade(from: CGPoint(x: 3, y: 3), to: CGPoint(x: 29, y: 7), stops: [(0, grey(0.97)), (0.4, grey(0.78)), (1, grey(0.5))]))
+        drive(b, right: 31, down: 0)
+    }
+
+    // MARK: Hard disk
+
+    /// The same drive standing on the ground, and a little narrower.
+    private static func disk(_ b: IconBrush) {
+        let right = b.isTiny ? 28.0 : 29, down = b.isTiny ? 12.0 : 13
+        // A soft shadow, below and spreading to the right.
+        b.shadow(right - 2, 28.4, 10, 11, strength: 0.75)
+        b.fill(shape([(2, 18 + down), (right - 2, 18 + down), (right - 2, 32), (2, 32)]), .flat(grey(0, 0.3)))
+        drive(b, right: right, down: down)
+    }
+
+    /// A drive 10 units high, its top sloping away from a bright front edge.
+    private static func drive(_ b: IconBrush, right: Double, down: Double) {
+        func box(_ left: Double, _ top: Double, _ right: Double, _ bottom: Double) -> CGPath {
+            shape([(left, top + down), (right, top + down), (right, bottom + down), (left, bottom + down)])
+        }
+        /// Light from the left.
+        func light(_ stops: (at: Double, tone: Double)...) -> Shade {
+            Shade(from: CGPoint(x: 1, y: 0), to: CGPoint(x: right - 1, y: 0), stops: stops.map { ($0.at, grey($0.tone)) })
+        }
+        let body = Shade(from: CGPoint(x: 1, y: 0), to: CGPoint(x: right, y: 0), stops: [(0, grey(0.93)), (0.3, grey(0.8)), (1, grey(0.38))])
+        b.fill(shape([(0, 8 + down), (6, 2 + down), (right - 6, 2 + down), (right, 8 + down), (right, 18 + down), (0, 18 + down)]), body, edge: grey(0.2))
+        let back = (b.isTiny ? 4.0 : 3) + down, front = (b.isTiny ? 8.0 : 9) + down
+        b.fill(shape([(6, back), (right - 6, back), (right - 1, 8 + down), (right - 1, front), (1, front), (1, 8 + down)]),
+               Shade(from: CGPoint(x: 3, y: 3 + down), to: CGPoint(x: right - 2, y: 7 + down), stops: [(0, grey(0.97)), (0.4, grey(0.78)), (1, grey(0.5))]))
         if b.isTiny {
-            b.line([(3, 9), (28, 9)], grey(0.3))
-            b.line([(5, 11), (5, 11)], hex(0x00BB00))
-            b.line([(5, 13), (5, 13)], hex(0xDD0000))
+            b.line([(3, 9 + down), (right - 3, 9 + down)], grey(0.3))
+            b.line([(5, 11 + down), (5, 11 + down)], hex(0x00BB00))
+            b.line([(5, 13 + down), (5, 13 + down)], hex(0xDD0000))
             return
         }
-        b.fill(shape([(1, 8), (30, 8), (30, 9), (1, 9)]), Shade(from: CGPoint(x: 1, y: 0), to: CGPoint(x: 30, y: 0), stops: [(0, grey(1)), (0.6, grey(0.92)), (1, grey(0.7))]))
-        b.fill(shape([(1, 9), (30, 9), (30, 10), (1, 10)]), Shade(from: CGPoint(x: 1, y: 0), to: CGPoint(x: 30, y: 0), stops: [(0, grey(0.5)), (1, grey(0.2))]))
-        b.fill(shape([(4, 13), (6, 13), (6, 14), (4, 14)]), .flat(hex(0x00BB00)))
-        b.fill(shape([(4, 14), (6, 14), (6, 15), (4, 15)]), .flat(hex(0xDD0000)))
+        b.fill(box(1, 8, right - 1, 9), light((0, 1), (0.6, 0.92), (1, 0.7)))
+        b.fill(box(1, 9, right - 1, 10), light((0, 0.5), (1, 0.2)))
+        b.fill(box(4, 13, 6, 14), .flat(hex(0x00BB00)))
+        b.fill(box(4, 14, 6, 15), .flat(hex(0xDD0000)))
         if b.isSmooth {
-            b.line([(1.3, 10.4), (29.7, 10.4)], grey(1, 0.45), width: 0.3)
-            b.line([(6.4, 3.2), (24.6, 3.2)], grey(1, 0.8), width: 0.35)
-            b.line([(4.3, 13.3), (5.2, 13.3)], hex(0xCCFFCC), width: 0.3)
+            b.line([(1.3, 10.4 + down), (right - 1.3, 10.4 + down)], grey(1, 0.45), width: 0.3)
+            b.line([(6.4, 3.2 + down), (right - 6.4, 3.2 + down)], grey(1, 0.8), width: 0.35)
+            b.line([(4.3, 13.3 + down), (5.2, 13.3 + down)], hex(0xCCFFCC), width: 0.3)
         }
     }
 

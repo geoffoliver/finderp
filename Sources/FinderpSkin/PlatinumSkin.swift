@@ -300,6 +300,7 @@ public final class PlatinumSkin: Skin {
     }
 
     public func drawFolderIcon(in rect: CGRect) { PlatinumIcon.folder.draw(in: rect) }
+    public func drawDiskIcon(in rect: CGRect) { PlatinumIcon.disk.draw(in: rect) }
     public func drawServerIcon(in rect: CGRect) { PlatinumIcon.server.draw(in: rect) }
     public func drawTrashIcon(in rect: CGRect, isFull: Bool) { (isFull ? PlatinumIcon.fullTrash : .trash).draw(in: rect) }
 
@@ -321,18 +322,6 @@ public final class PlatinumSkin: Skin {
                 fill(CGRect(x: rect.minX + CGFloat(x), y: rect.minY + CGFloat(y), width: 1, height: 1),
                      isEdge || (x + 2 * (y % 2)) % 4 == 0 ? outline : accentLight)
             }
-        }
-    }
-
-    public func drawDiskIcon(in rect: CGRect) {
-        icon(in: rect) { path in
-            let body = path([(1, 10), (31, 10), (31, 21), (1, 21)])
-            light.setFill()
-            body.fill()
-            outline.setStroke()
-            body.lineWidth = 2
-            body.stroke()
-            fill(CGRect(x: 4, y: 16, width: 2, height: 2), outline)
         }
     }
 

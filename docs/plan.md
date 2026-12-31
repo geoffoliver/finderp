@@ -316,6 +316,20 @@ skin needs to be able to change.
 Asked for by Geoff, 2026-12-30, in case other people want to play with Finderp. A
 single page on GitHub Pages, with screenshots, a list of features, and so on.
 
+**Drafted 2026-12-30 in `site/`, not published.** Geoff asked for a retro design with something
+like Apple Garamond.
+
+- `site/index.html` is the whole page. Open it in a browser to see it. The two windows on it
+  can be dragged and collapsed.
+- The typeface is EB Garamond narrowed by `scripts/make-site-font.py`, under the Open Font
+  License. Apple Garamond itself is Apple's, so putting it in the repository is Geoff's to decide.
+- `FINDERP_SITE=$PWD/site/pictures scripts/test.sh --filter picturesForTheWebPage` makes the
+  pictures again, from an invented folder.
+- To publish: GitHub Pages can only serve a branch's top folder or `docs/`, so `site/` needs a
+  small GitHub Actions workflow. It has not been added, since it would publish the page.
+
+Rules and open questions:
+
 - Take screenshots of single windows showing sample folders, never Geoff's own files.
 - Include the credits from the README.
 - The repository is already public. To settle with Geoff first: its licence, and

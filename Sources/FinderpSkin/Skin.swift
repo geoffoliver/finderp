@@ -18,6 +18,19 @@ public struct SkinMetrics: Sendable {
     /// The length of a scroll bar's box, or nil if it shows how much is in view.
     public var knobLength: CGFloat?
     public var list: ListMetrics
+    public var popUp: PopUpMetrics
+}
+
+/// The shape of a pop-up window, which has a tab in place of a title bar.
+public struct PopUpMetrics: Sendable {
+    public var tabHeight: CGFloat
+    /// From the window's left edge to the tab.
+    public var tabInset: CGFloat
+    /// From the top of the tab to the contents.
+    public var top: CGFloat
+    /// Thickness of the left and right edges.
+    public var border: CGFloat
+    public var bottom: CGFloat
 }
 
 /// Where things go in a list's Name column.
@@ -88,7 +101,14 @@ public protocol Skin: AnyObject {
     func drawBox(_ box: TitleBarBox, in rect: CGRect, pressed: Bool)
     /// Covers the scroll bars' corner and the window edge beside it.
     func drawGrowBox(in rect: CGRect, active: Bool)
-    func drawInfoBar(in rect: CGRect, active: Bool, showsGrid: Bool)
+    /// A pop-up window has a grip in each end of the bar, 12 points square.
+    func drawInfoBar(in rect: CGRect, active: Bool, showsGrid: Bool, isPopUp: Bool)
+    func popUpTabWidth(_ title: String, hasIcon: Bool, font: ResolvedFont) -> CGFloat
+    /// `body` is the window below the tab, or nil when only the tab shows. Both leave out the shadow.
+    func drawPopUp(tab: CGRect, body: CGRect?, active: Bool)
+    func drawPopUpTitle(_ title: String, icon: NSImage?, in tab: CGRect, font: ResolvedFont, active: Bool)
+    /// Where the grow box is in other windows.
+    func drawPopUpCorner(in rect: CGRect, active: Bool)
     /// `buttons` is how much of the right side the Back and Forward buttons take.
     func drawStripText(_ text: StripText, in rect: CGRect, buttons: CGFloat, font: ResolvedFont, active: Bool)
     /// A Back or Forward button, drawn over the info bar.

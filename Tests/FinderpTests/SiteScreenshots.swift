@@ -26,7 +26,7 @@ extension WindowTests.FileCommandTests {
         }
         try TagStore.write(.init(tags: [.init(name: "Red", color: 6)]), to: top.appendingPathComponent("Plan.pdf"))
         let out = URL(fileURLWithPath: ProcessInfo.processInfo.environment["FINDERP_SITE"]!)
-        func save(_ name: String, _ mode: ViewMode, _ size: CGSize, expanded: [String]? = nil, choose: [String] = []) async throws {
+        func save(_ name: String, _ mode: ViewMode, _ size: CGSize, expanded: [String]? = nil, choose: [String] = [], isPopUp: Bool = false) async throws {
             var state = FolderViewState(frame: CGRect(origin: CGPoint(x: 120, y: 200), size: size), viewMode: mode)
             state.expandedFolders = expanded
             let c = FolderWindowController(folder: top, state: state, look: look, preferences: preferences, commands: commands,
@@ -34,6 +34,7 @@ extension WindowTests.FileCommandTests {
             open.append(c)
             c.window?.makeKeyAndOrderFront(nil)
             try await wait("never loaded") { c.tree.root.phase == .loaded && !c.tree.isBusy }
+            if isPopUp { c.viewAsPopUpWindow(nil) }
             pick(choose, in: c)
             try await Task.sleep(for: .milliseconds(1200))
             let view = try #require(c.window?.contentView)
@@ -47,9 +48,11 @@ extension WindowTests.FileCommandTests {
         try await save("icons", .icons, CGSize(width: 470, height: 330), choose: ["Drawings"])
         try await save("list", .list, CGSize(width: 640, height: 330), expanded: ["Drawings", "Letters"], choose: ["Plan.pdf"])
         try await save("small", .smallIcons, CGSize(width: 440, height: 190))
+        try await save("popup", .icons, CGSize(width: 470, height: 250), isPopUp: true)
         look.choose("system7")
         try await save("icons-system7", .icons, CGSize(width: 470, height: 330), choose: ["Drawings"])
         try await save("list-system7", .list, CGSize(width: 640, height: 330), expanded: ["Drawings", "Letters"], choose: ["Plan.pdf"])
+        try await save("popup-system7", .icons, CGSize(width: 470, height: 250), isPopUp: true)
     }
 
     private func pick(_ names: [String], in c: FolderWindowController) {

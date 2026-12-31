@@ -114,7 +114,7 @@ import Testing
     func strip(_ text: StripText, width: Int = 405, buttons: CGFloat = 0, active: Bool = true) -> Canvas {
         let r = CGRect(x: 0, y: 0, width: width, height: Int(skin.metrics.infoBarHeight))
         return Canvas(r.size, scale: 1) {
-            skin.drawInfoBar(in: r, active: active, showsGrid: true)
+            skin.drawInfoBar(in: r, active: active, showsGrid: true, isPopUp: false)
             skin.drawStripText(text, in: r, buttons: buttons, font: views, active: active)
         }
     }

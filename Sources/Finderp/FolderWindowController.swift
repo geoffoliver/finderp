@@ -82,6 +82,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             // Nothing should be typed where it cannot be seen.
             if classicWindow?.isShaded == true { content.renamer.end(commit: true) }
+            showTravel()
             stateChanged()
         }
         window.collapsesOnDoubleClick = { [preferences] in preferences.collapsesOnDoubleClick }
@@ -152,7 +153,9 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             }
         }
         OpenFolders.shared.add(folder)
-        if existing == nil, state.isShaded { window.setShaded(true) }
+        if existing == nil {
+            if let place = state.popUp { window.becomePopUp(place) } else if state.isShaded { window.setShaded(true) }
+        }
         showTravel()
         modelChanged()
         tree.start()
@@ -163,11 +166,13 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Back and Forward
 
     private func showTravel() {
+        // A pop-up window keeps its folder.
+        guard !isPopUp else { return container.travel = nil }
         container.travel = preferences.reusesWindow || history.back != nil || history.forward != nil ? (history.back != nil, history.forward != nil) : nil
     }
 
-    @objc func goBack(_ sender: Any?) { if history.back != nil { onGoBack?() } else { NSSound.beep() } }
-    @objc func goForward(_ sender: Any?) { if history.forward != nil { onGoForward?() } else { NSSound.beep() } }
+    @objc func goBack(_ sender: Any?) { if history.back != nil, !isPopUp { onGoBack?() } else { NSSound.beep() } }
+    @objc func goForward(_ sender: Any?) { if history.forward != nil, !isPopUp { onGoForward?() } else { NSSound.beep() } }
 
     /// Lets go of the window, so that another folder can take it over.
     func leaveWindow() -> ClassicWindow? {
@@ -334,11 +339,11 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     var state: FolderViewState? {
         guard let window = classicWindow else { return nil }
         let expanded = tree.expandedFolders
-        var frame = window.expandedFrame
+        var frame = window.ordinaryPlace
         if let visit, visit.window == frame { frame = visit.own }
-        return FolderViewState(frame: frame, viewMode: viewMode, sort: model.sortOrder, isShaded: window.isShaded,
+        return FolderViewState(frame: frame, viewMode: viewMode, sort: model.sortOrder, isShaded: window.isShaded && window.popUp == nil,
                                columnWidths: columnWidths, expandedFolders: expanded.isEmpty ? nil : expanded,
-                               arrangement: desk.places.arrangement == .sorted ? nil : desk.places.arrangement, iconPlaces: placesToSave)
+                               arrangement: desk.places.arrangement == .sorted ? nil : desk.places.arrangement, iconPlaces: placesToSave, popUp: window.popUp)
     }
 
     func iconFrame(for url: URL) -> CGRect? { classicWindow?.isShaded == true ? nil : content.iconFrame(for: url) }
@@ -408,6 +413,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Changing files
 
     private var isShaded: Bool { classicWindow?.isShaded ?? false }
+    var isPopUp: Bool { classicWindow?.popUp != nil }
     private var isDisconnected: Bool { if case .disconnected = model.phase { true } else { false } }
     /// Nothing may happen to items that cannot be seen.
     private var isOutOfSight: Bool { isShaded || isDisconnected }
@@ -570,6 +576,9 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             add("as Small Icons", #selector(viewAsSmallIcons(_:)), to: view)
             add("as List", #selector(viewAsList(_:)), to: view)
             view.addItem(.separator())
+            add("as Window", #selector(viewAsWindow(_:)), to: view)
+            add("as Pop-up Window", #selector(viewAsPopUpWindow(_:)), to: view)
+            view.addItem(.separator())
             for key in [SortKey.name, .modified, .size, .kind] { add("Sort by \(key.title)", #selector(sortBy(_:)), to: view, key.rawValue) }
             view.addItem(.separator())
             let arrange = NSMenuItem(title: "Arrange Icons", action: nil, keyEquivalent: "")
@@ -680,6 +689,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     @objc func viewAsIcons(_ sender: Any?) { setViewMode(.icons) }
     @objc func viewAsSmallIcons(_ sender: Any?) { setViewMode(.smallIcons) }
     @objc func viewAsList(_ sender: Any?) { setViewMode(.list) }
+    @objc func viewAsWindow(_ sender: Any?) { classicWindow?.becomeOrdinary() }
+    @objc func viewAsPopUpWindow(_ sender: Any?) { classicWindow?.becomePopUp() }
     @objc func refresh(_ sender: Any?) { tree.retry() }
     @objc func sortBy(_ sender: NSMenuItem) {
         guard let key = (sender.representedObject as? String).flatMap(SortKey.init) else { return }
@@ -709,10 +720,12 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             return !changeable.isEmpty
         case #selector(renameSelection(_:)): return changeable.count == 1
         case #selector(duplicateSelection(_:)), #selector(makeAlias(_:)), #selector(moveToTrash(_:)): return !changeable.isEmpty
-        case #selector(goBack(_:)): return history.back != nil
-        case #selector(goForward(_:)): return history.forward != nil
+        case #selector(goBack(_:)): return history.back != nil && !isPopUp
+        case #selector(goForward(_:)): return history.forward != nil && !isPopUp
         case #selector(openEnclosingFolder(_:)): return FolderPath.enclosing(folder) != nil
         case #selector(viewAsIcons(_:)): item.state = viewMode == .icons ? .on : .off
+        case #selector(viewAsWindow(_:)): item.state = isPopUp ? .off : .on
+        case #selector(viewAsPopUpWindow(_:)): item.state = isPopUp ? .on : .off
         case #selector(viewAsSmallIcons(_:)): item.state = viewMode == .smallIcons ? .on : .off
         case #selector(arrangeIcons(_:)):
             item.state = icons != nil && item.representedObject as? String == desk.places.arrangement.rawValue ? .on : .off
@@ -900,8 +913,10 @@ final class FolderContainerView: NSView, ActivityDependent {
         look.skin.palette.content.setFill()
         bounds.fill()
         let active = isInActiveWindow
-        look.skin.drawInfoBar(in: infoBar, active: active, showsGrid: showsGrid)
-        look.skin.drawStripText(stripText, in: infoBar, buttons: travel == nil ? 0 : 38, font: look.font(.views), active: active)
+        let isPopUp = (window as? ClassicWindow)?.popUp != nil
+        look.skin.drawInfoBar(in: infoBar, active: active, showsGrid: showsGrid, isPopUp: isPopUp)
+        // Clear of the grips.
+        look.skin.drawStripText(stripText, in: infoBar.insetBy(dx: isPopUp ? 16 : 0, dy: 0), buttons: travel == nil ? 0 : 38, font: look.font(.views), active: active)
     }
 
     var stripText: StripText {

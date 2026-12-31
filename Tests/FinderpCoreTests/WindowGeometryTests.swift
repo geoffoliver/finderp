@@ -74,3 +74,36 @@ import Testing
         #expect(FolderPath.hierarchy(of: FolderPath.computer).map(\.path) == ["/Volumes"])
     }
 }
+
+@Suite struct PopUpGeometryTests {
+    let screen = CGRect(x: 0, y: 0, width: 1000, height: 700)
+    func place(_ x: CGFloat, open: Bool = true, size: CGSize = CGSize(width: 400, height: 300), on screen: CGRect? = nil) -> WindowGeometry.PopUp {
+        WindowGeometry.popUp(tabX: x, tab: CGSize(width: 111, height: 19), inset: 2, window: size, isOpen: open, screen: screen ?? self.screen)
+    }
+
+    @Test func standsOnTheBottomOfTheScreen() {
+        #expect(place(102) == WindowGeometry.PopUp(frame: CGRect(x: 100, y: 0, width: 400, height: 300), tabOffset: 2, tabX: 102))
+        #expect(place(102, open: false) == WindowGeometry.PopUp(frame: CGRect(x: 102, y: 0, width: 111, height: 19), tabOffset: 0, tabX: 102))
+        let above = CGRect(x: -500, y: 700, width: 800, height: 600)
+        #expect(place(-400, on: above).frame == CGRect(x: -402, y: 700, width: 400, height: 300))
+    }
+    /// The tab stays where it is, and the window slides along behind it.
+    @Test func opensWhollyOnTheScreen() {
+        let p = place(800)
+        #expect(p.frame.maxX == 1000 && p.tabX == 800 && p.frame.minX + p.tabOffset == 800)
+        #expect(place(0).frame.minX == 0 && place(-50).tabX == 2)
+        #expect(place(990, open: false).frame.maxX <= 1000)
+        #expect(place(990).tabX == place(990, open: false).tabX)
+    }
+    @Test func isNoTallerOrWiderThanTheScreen() {
+        let p = place(100, size: CGSize(width: 3000, height: 3000))
+        #expect(p.frame.width == 1000 && p.frame.minX == 0 && p.frame.height < 700 && p.tabX == 100)
+    }
+    @Test func newTabsTakeTheFirstFreePlace() {
+        #expect(WindowGeometry.freeTabX(width: 100, taken: [], screen: screen, inset: 2) == 2)
+        #expect(WindowGeometry.freeTabX(width: 100, taken: [2...112], screen: screen, inset: 2) == 116)
+        // Too narrow a gap is passed over.
+        #expect(WindowGeometry.freeTabX(width: 100, taken: [150...300, 2...112], screen: screen, inset: 2) == 304)
+        #expect(WindowGeometry.freeTabX(width: 100, taken: [0...999], screen: screen, inset: 2) == 2)
+    }
+}

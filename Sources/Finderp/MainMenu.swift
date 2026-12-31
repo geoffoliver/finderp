@@ -68,6 +68,7 @@ enum MainMenu {
             item("as Icons", #selector(Folder.viewAsIcons(_:)), "1"),
             item("as Small Icons", #selector(Folder.viewAsSmallIcons(_:))),
             item("as List", #selector(Folder.viewAsList(_:)), "2"), .separator(),
+            item("as Window", #selector(Folder.viewAsWindow(_:))), item("as Pop-up Window", #selector(Folder.viewAsPopUpWindow(_:))), .separator(),
             item("Sort by Name", #selector(Folder.sortBy(_:)), "", [], SortKey.name.rawValue),
             item("Sort by Date Modified", #selector(Folder.sortBy(_:)), "", [], SortKey.modified.rawValue),
             item("Sort by Size", #selector(Folder.sortBy(_:)), "", [], SortKey.size.rawValue),

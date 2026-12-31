@@ -8,7 +8,8 @@ public final class SystemSevenSkin: Skin {
     public let name = "System 7"
     public let metrics = SkinMetrics(titleBarHeight: 19, border: 1, boxSize: 11, boxInset: 9, scrollerWidth: 15, infoBarHeight: 20, headerHeight: 21, shadow: 1, growReach: 0,
                                      arrowsAtBothEnds: true, knobLength: 16,
-                                     list: ListMetrics(triangle: 2, icon: 18, text: 37, headingIndent: 37, rowHeight: 16, rowLine: 0))
+                                     list: ListMetrics(triangle: 2, icon: 18, text: 37, headingIndent: 37, rowHeight: 16, rowLine: 0),
+                                     popUp: PopUpMetrics(tabHeight: 18, tabInset: 4, top: 19, border: 1, bottom: 1))
     public let defaultFonts = SkinFonts(system: FontChoice(family: "Chicago", size: 12, smooth: false), views: FontChoice(family: "Geneva", size: 9, smooth: false), greysEdges: false)
     public let palette: SkinPalette
     public let boxes: [TitleBarBox] = [.close, .zoom]
@@ -87,8 +88,9 @@ public final class SystemSevenSkin: Skin {
               at: CGPoint(x: rect.minX + 3, y: rect.minY + 3))
     }
 
-    public func drawInfoBar(in rect: CGRect, active: Bool, showsGrid: Bool) {
+    public func drawInfoBar(in rect: CGRect, active: Bool, showsGrid: Bool, isPopUp: Bool) {
         fill(rect, ".")
+        if isPopUp, active { drawGrips(in: rect) { $0 % 3 == 2 ? "7" : nil } }
         doubleLine(below: rect)
     }
 
@@ -126,6 +128,53 @@ public final class SystemSevenSkin: Skin {
             let half = CGFloat(forward ? 4 - i : i + 1)
             fill(CGRect(x: x + CGFloat(i), y: middle - half, width: 1, height: 2 * half), pressed ? "." : enabled ? "#" : "a")
         }
+    }
+
+    // MARK: Pop-up windows. System 7 had none, so these are ours.
+
+    /// Diagonal lines, two points from the ends of the bar.
+    private func drawGrips(in bar: CGRect, _ color: (Int) -> Character?) {
+        for y in 0..<12 {
+            for x in 0..<(12 - y) {
+                guard let color = color(x + y) else { continue }
+                for left in [bar.minX + 2 + CGFloat(x), bar.maxX - 3 - CGFloat(x)] { fill(CGRect(x: left, y: bar.minY + 2 + CGFloat(y), width: 1, height: 1), color) }
+            }
+        }
+    }
+
+    public func popUpTabWidth(_ title: String, hasIcon: Bool, font: ResolvedFont) -> CGFloat {
+        // Its title bars had no icon either.
+        SkinText.width(SkinText.attributed(title, font: font, color: palette.text), font: font) + 24
+    }
+
+    public func drawPopUp(tab t: CGRect, body: CGRect?, active: Bool) {
+        if let b = body {
+            fill(CGRect(x: b.maxX, y: b.minY + 1, width: 1, height: b.height - 1), "#")
+            fill(b, active ? "#" : "5")
+            fill(CGRect(x: b.minX + 1, y: b.minY + 1, width: b.width - 2, height: b.height - 2), ".")
+        }
+        let edge: Character = active ? "#" : "5"
+        fill(CGRect(x: t.maxX, y: t.minY + 3, width: 1, height: t.height - 3), "#")
+        fill(CGRect(x: t.minX + 2, y: t.minY, width: t.width - 4, height: 1), edge)
+        fill(CGRect(x: t.minX + 1, y: t.minY + 1, width: t.width - 2, height: 1), edge)
+        fill(CGRect(x: t.minX, y: t.minY + 2, width: t.width, height: t.height - 2), edge)
+        // The tab opens into the window.
+        let inside = CGRect(x: t.minX + 1, y: t.minY + 2, width: t.width - 2, height: t.height - 2 + (body == nil ? 0 : 1))
+        fill(inside, active ? "e" : ".")
+        fill(CGRect(x: t.minX + 2, y: t.minY + 1, width: t.width - 4, height: 1), active ? "L" : ".")
+        guard active else { return }
+        fill(CGRect(x: inside.minX, y: inside.minY, width: 1, height: inside.height), "L")
+        fill(CGRect(x: inside.maxX - 1, y: inside.minY, width: 1, height: inside.height), "M")
+    }
+
+    public func drawPopUpTitle(_ title: String, icon: NSImage?, in tab: CGRect, font: ResolvedFont, active: Bool) {
+        SkinText.drawLine(SkinText.attributed(title, font: font, color: active ? palette.text : palette.inactiveText),
+                          in: CGRect(x: tab.minX + 12, y: tab.minY, width: max(0, tab.width - 24), height: tab.height), font: font)
+    }
+
+    public func drawPopUpCorner(in r: CGRect, active: Bool) {
+        fill(r, "#")
+        fill(CGRect(x: r.minX + 1, y: r.minY + 1, width: r.width - 1, height: r.height - 1), active ? "e" : ".")
     }
 
     // MARK: Scrolling

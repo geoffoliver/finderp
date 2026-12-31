@@ -47,6 +47,23 @@ public struct FolderKey: Hashable, Sendable {
     }
 }
 
+/// A window with a tab, standing on the bottom of the screen.
+public struct PopUpPlace: Codable, Sendable, Equatable {
+    public var tabX: CGFloat
+    /// The bottom of its screen.
+    public var bottom: CGFloat
+    /// The size inside its edges.
+    public var content: CGSize
+    public var isOpen: Bool
+
+    public init(tabX: CGFloat, bottom: CGFloat, content: CGSize, isOpen: Bool) {
+        self.tabX = tabX
+        self.bottom = bottom
+        self.content = content
+        self.isOpen = isOpen
+    }
+}
+
 public struct FolderViewState: Codable, Sendable, Equatable {
     /// The full frame, even while the window is shaded.
     public var frame: CGRect
@@ -60,9 +77,11 @@ public struct FolderViewState: Codable, Sendable, Equatable {
     public var arrangement: IconArrangement?
     /// Where icons were put, by file name, in spaces of the grid. Kept while they are sorted.
     public var iconPlaces: [String: CGPoint]?
+    /// Nil for an ordinary window. `frame` is then where it was as one.
+    public var popUp: PopUpPlace?
 
     public init(frame: CGRect, viewMode: ViewMode = .icons, sort: FolderSort = FolderSort(), isShaded: Bool = false, columnWidths: [String: Double]? = nil,
-                expandedFolders: [String]? = nil, arrangement: IconArrangement? = nil, iconPlaces: [String: CGPoint]? = nil) {
+                expandedFolders: [String]? = nil, arrangement: IconArrangement? = nil, iconPlaces: [String: CGPoint]? = nil, popUp: PopUpPlace? = nil) {
         self.frame = frame
         self.viewMode = viewMode
         self.sort = sort
@@ -71,6 +90,7 @@ public struct FolderViewState: Codable, Sendable, Equatable {
         self.expandedFolders = expandedFolders
         self.arrangement = arrangement
         self.iconPlaces = iconPlaces
+        self.popUp = popUp
     }
 }
 

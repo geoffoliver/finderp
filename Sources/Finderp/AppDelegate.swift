@@ -202,13 +202,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var reusableWindow: FolderWindowController? {
         guard preferences.reusesWindow else { return nil }
         return NSApp.orderedWindows.lazy.filter(\.isVisible).compactMap { $0.windowController as? FolderWindowController }
-            .first { [windows] in windows[$0.folder.standardizedFileURL.path] === $0 }
+            .first { [windows] in !$0.isPopUp && windows[$0.folder.standardizedFileURL.path] === $0 }
+    }
+
+    /// Where something chosen in a window should open, if not in a new one.
+    private func host(for controller: FolderWindowController?) -> FolderWindowController? {
+        guard preferences.reusesWindow else { return nil }
+        // A pop-up window keeps its folder.
+        return controller?.isPopUp == true ? reusableWindow : controller
     }
 
     private func open(_ items: [FileItem], in controller: FolderWindowController?) {
         guard Self.agrees(toOpen: items.count, "items") else { return }
         // Several folders cannot share a window.
-        let reused = preferences.reusesWindow && items.count == 1 ? controller : nil
+        let reused = items.count == 1 ? host(for: controller) : nil
         for item in items {
             // Looking first could wait for a lost server, with nothing to see meanwhile.
             if item.isVolume { openFolder(item.url, in: reused, from: iconFrame(of: item.url)) } else { open(item.url, in: reused, from: iconFrame(of: item.url)) }
@@ -303,6 +310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 (existing.window as? ClassicWindow)?.setShaded(false)
                 existing.select([item])
             }
+            if existing.isPopUp { (existing.window as? ClassicWindow)?.setShaded(false) }
             existing.window?.deminiaturize(nil)
             existing.window?.makeKeyAndOrderFront(nil)
             return
@@ -318,7 +326,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var state: FolderViewState?
             if let known { state = await store.state(for: known) }
             opening.remove(id)
-            if let window {
+            // A folder with a pop-up window opens as one, wherever it was chosen.
+            if let window, state?.popUp != nil { turning[ObjectIdentifier(window)] = nil }
+            if let window, state?.popUp == nil {
                 // Another folder may have been chosen meanwhile, or the window closed.
                 guard turning[ObjectIdentifier(window)] == id else { toSelect[id] = nil; return }
                 turning[ObjectIdentifier(window)] = nil
@@ -373,10 +383,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         state.frame = WindowGeometry.reachable(state.frame, titleHeight: look.skin.metrics.titleBarHeight, screens: NSScreen.screens.map(\.visibleFrame))
         let item = toSelect.removeValue(forKey: id)
         if item != nil || isSpring { state.isShaded = false }
+        state.popUp?.isOpen = true
         let controller = make(folder, state: state, key: key)
         if let item { controller.select([item]) }
-        lastOrigin = CGPoint(x: state.frame.minX, y: state.frame.maxY)
-        ZoomRects.run(icon: icon, window: state.frame) { [weak self, weak controller] in
+        if !controller.isPopUp { lastOrigin = CGPoint(x: state.frame.minX, y: state.frame.maxY) }
+        ZoomRects.run(icon: icon, window: controller.window?.frame ?? state.frame) { [weak self, weak controller] in
             guard isSpring else { controller?.window?.makeKeyAndOrderFront(nil); return }
             // The drag may be from another app, which stays the active one.
             if self?.windows[id] === controller { controller?.window?.orderFrontRegardless() }
@@ -391,7 +402,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.onOpen = { [weak self, weak controller] in self?.open($0, in: controller) }
         controller.onOpenWith = { [weak self] in self?.open($0, with: $1) }
         controller.onInfo = { [weak self] in self?.showInfo($0) }
-        controller.onOpenFolder = { [weak self, weak controller] in self?.openFolder($0, in: self?.preferences.reusesWindow == true ? controller : nil) }
+        controller.onOpenFolder = { [weak self, weak controller] in self?.openFolder($0, in: self?.host(for: controller)) }
         // These stay in the window even if the setting has been turned off since.
         controller.onGoBack = { [weak self, weak controller] in if let controller, let back = controller.history.back { self?.openFolder(back, in: controller, .back) } }
         controller.onGoForward = { [weak self, weak controller] in if let controller, let next = controller.history.forward { self?.openFolder(next, in: controller, .forward) } }

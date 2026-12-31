@@ -7,7 +7,8 @@ public final class PlatinumSkin: Skin {
     public let id = "platinum"
     public let name = "Platinum"
     public let metrics = SkinMetrics(titleBarHeight: 22, border: 6, boxSize: 13, boxInset: 4, scrollerWidth: 15, infoBarHeight: 21, headerHeight: 21, shadow: 1, growReach: 4,
-                                     list: ListMetrics(triangle: 4, icon: 22, text: 42, headingIndent: 43, rowHeight: 19, rowLine: 1))
+                                     list: ListMetrics(triangle: 4, icon: 22, text: 42, headingIndent: 43, rowHeight: 19, rowLine: 1),
+                                     popUp: PopUpMetrics(tabHeight: 19, tabInset: 2, top: 25, border: 4, bottom: 1))
     public let boxes: [TitleBarBox] = [.close, .collapse, .zoom]
     public let hasSortButton = true
     public let defaultFonts = SkinFonts(system: FontChoice(family: "Charcoal", size: 12, smooth: false), views: FontChoice(family: "Geneva", size: 10, smooth: false))
@@ -131,7 +132,7 @@ public final class PlatinumSkin: Skin {
         }
     }
 
-    public func drawInfoBar(in rect: CGRect, active: Bool, showsGrid: Bool) {
+    public func drawInfoBar(in rect: CGRect, active: Bool, showsGrid: Bool, isPopUp: Bool) {
         let bar = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height - 1)
         fill(bar, active ? palette.window : blank)
         if active {
@@ -139,7 +140,9 @@ public final class PlatinumSkin: Skin {
             corners(bar, inactiveFace)
         }
         fill(CGRect(x: rect.minX, y: rect.maxY - 1, width: rect.width, height: 1), active ? outline : inactiveOutline)
+        if isPopUp, active { drawGrips(in: rect) { $0 == 11 ? inactiveOutline : $0 % 4 == 3 ? dark : $0 % 4 == 1 ? light : nil } }
         guard showsGrid else { return }
+        let rect = isPopUp ? rect.offsetBy(dx: 18, dy: 0) : rect
         // Shows that icons keep to a grid.
         for i in 0..<4 {
             fill(CGRect(x: rect.minX + 4, y: rect.minY + 3 + CGFloat(i) * 4, width: 13, height: 1), track)
@@ -166,6 +169,80 @@ public final class PlatinumSkin: Skin {
             let half = CGFloat(forward ? 4 - i : i + 1)
             fill(CGRect(x: x + CGFloat(i), y: middle - half, width: 1, height: 2 * half), enabled ? outline : track)
         }
+    }
+
+    // MARK: Pop-up windows
+
+    /// Diagonal lines, two points from the ends of the bar.
+    private func drawGrips(in bar: CGRect, _ color: (Int) -> NSColor?) {
+        for y in 0..<12 {
+            for x in 0..<(12 - y) {
+                guard let color = color(x + y) else { continue }
+                for left in [bar.minX + 2 + CGFloat(x), bar.maxX - 3 - CGFloat(x)] { fill(CGRect(x: left, y: bar.minY + 2 + CGFloat(y), width: 1, height: 1), color) }
+            }
+        }
+    }
+
+    public func popUpTabWidth(_ title: String, hasIcon: Bool, font: ResolvedFont) -> CGFloat {
+        (hasIcon ? 26 : 15) + SkinText.width(SkinText.attributed(title, font: font, color: palette.text), font: font) + 15
+    }
+
+    public func drawPopUp(tab t: CGRect, body: CGRect?, active: Bool) {
+        let edge = active ? outline : inactiveOutline, face = active ? face : inactiveFace, shadow = NSColor(hex: active ? 0x444444 : 0x777777)
+        if let b = body {
+            fill(CGRect(x: b.maxX, y: b.minY + 2, width: 1, height: b.height - 2), shadow)
+            fill(b, face)
+            let well = CGRect(x: b.minX + metrics.popUp.border - 1, y: b.minY + metrics.popUp.top - metrics.popUp.tabHeight - 1,
+                              width: b.width - 2 * metrics.popUp.border + 2, height: b.height)
+            if active {
+                fill(CGRect(x: b.minX + 1, y: b.minY + 1, width: b.width - 3, height: 1), light)
+                fill(CGRect(x: b.minX + 1, y: b.minY + 1, width: 1, height: b.height), light)
+                fill(CGRect(x: b.minX + 2, y: well.minY - 1, width: b.width - 5, height: 1), track)
+                fill(CGRect(x: b.minX + 2, y: well.minY - 1, width: 1, height: b.height), track)
+                fill(CGRect(x: well.maxX, y: well.minY, width: 1, height: b.height), blank)
+                fill(CGRect(x: b.maxX - 2, y: b.minY + 2, width: 1, height: b.height), shade)
+            }
+            fill(CGRect(x: well.minX, y: well.minY, width: 1, height: b.maxY - well.minY), edge)
+            fill(CGRect(x: well.maxX - 1, y: well.minY, width: 1, height: b.maxY - well.minY), edge)
+            fill(CGRect(x: well.minX, y: well.minY, width: well.width, height: 1), edge)
+            fill(CGRect(x: b.minX, y: b.minY, width: b.width, height: 1), edge)
+            fill(CGRect(x: b.minX, y: b.minY, width: 1, height: b.height), edge)
+            fill(CGRect(x: b.maxX - 1, y: b.minY, width: 1, height: b.height), edge)
+            fill(CGRect(x: b.minX, y: b.maxY - 1, width: b.width, height: 1), edge)
+        }
+        let right = t.maxX - 1
+        fill(CGRect(x: t.maxX, y: t.minY + 4, width: 1, height: t.height - 4), shadow)
+        // The top corners are cut off.
+        fill(CGRect(x: t.minX + 2, y: t.minY, width: t.width - 4, height: 1), edge)
+        fill(CGRect(x: t.minX + 1, y: t.minY + 1, width: t.width - 2, height: 1), edge)
+        fill(CGRect(x: t.minX, y: t.minY + 2, width: t.width, height: t.height - 2), edge)
+        fill(CGRect(x: t.minX + 1, y: t.minY + 2, width: t.width - 2, height: t.height - 2), face)
+        fill(CGRect(x: t.minX + 2, y: t.minY + 1, width: t.width - 4, height: 1), active ? light : face)
+        if active {
+            fill(CGRect(x: t.minX + 1, y: t.minY + 2, width: 1, height: t.height - 2), light)
+            fill(CGRect(x: t.minX + 2, y: t.minY + 2, width: 1, height: 1), light)
+            fill(CGRect(x: right - 1, y: t.minY + 2, width: 1, height: t.height - 2), shade)
+        }
+        // The window's top line is lighter where the tab joins it.
+        guard let b = body else { return }
+        fill(CGRect(x: t.minX + 1, y: b.minY, width: t.width - 2, height: 1), active ? shade : face)
+        if active { fill(CGRect(x: t.minX + 1, y: b.minY, width: 1, height: 1), face) }
+    }
+
+    public func drawPopUpTitle(_ title: String, icon: NSImage?, in tab: CGRect, font: ResolvedFont, active: Bool) {
+        icon?.draw(in: CGRect(x: tab.minX + 7, y: tab.minY + 3, width: 16, height: 16), from: .zero, operation: .sourceOver, fraction: active ? 1 : 0.5, respectFlipped: true, hints: nil)
+        let x = tab.minX + (icon == nil ? 15 : 26)
+        SkinText.drawLine(SkinText.attributed(title, font: font, color: active ? palette.text : palette.inactiveText),
+                          in: CGRect(x: x, y: tab.minY, width: max(0, tab.maxX - 15 - x), height: tab.height), font: font)
+    }
+
+    public func drawPopUpCorner(in r: CGRect, active: Bool) {
+        fill(r, active ? outline : inactiveOutline)
+        let inside = CGRect(x: r.minX + 1, y: r.minY + 1, width: r.width - 1, height: r.height - 1)
+        fill(inside, active ? face : inactiveFace)
+        guard active else { return }
+        bevel(inside, topLeft: light, bottomRight: shade)
+        corners(inside, face)
     }
 
     // MARK: Scrolling

@@ -36,6 +36,15 @@ import Testing
         #expect(await WindowStateStore(file: file).state(for: key) == state(3))
         #expect(try String(contentsOf: t.url.appendingPathComponent("state.json.damaged"), encoding: .utf8) == "not json")
     }
+    @Test func popUpWindowsAreSavedAndOldFilesStillLoad() async throws {
+        var new = state(4)
+        new.popUp = PopUpPlace(tabX: 50, bottom: 0, content: CGSize(width: 300, height: 200), isOpen: false)
+        let data = try JSONEncoder().encode(new)
+        #expect(try JSONDecoder().decode(FolderViewState.self, from: data) == new)
+        var old = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        old["popUp"] = nil
+        #expect(try JSONDecoder().decode(FolderViewState.self, from: JSONSerialization.data(withJSONObject: old)) == state(4))
+    }
     @Test func expandedFoldersAreSaved() async throws {
         let t = try TemporaryFolder()
         let file = t.url.appendingPathComponent("state.json"), key = FolderKey(volume: "v", path: "/p")

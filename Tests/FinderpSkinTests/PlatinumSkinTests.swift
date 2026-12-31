@@ -117,8 +117,8 @@ import Testing
     }
     @Test func infoBarMatchesMacOS9() {
         let bar = CGRect(x: 0, y: 0, width: 100, height: skin.metrics.infoBarHeight)
-        let on = Canvas(bar.size, scale: 1) { skin.drawInfoBar(in: bar, active: true, showsGrid: true) }
-        let off = Canvas(bar.size, scale: 1) { skin.drawInfoBar(in: bar, active: false, showsGrid: true) }
+        let on = Canvas(bar.size, scale: 1) { skin.drawInfoBar(in: bar, active: true, showsGrid: true, isPopUp: false) }
+        let off = Canvas(bar.size, scale: 1) { skin.drawInfoBar(in: bar, active: false, showsGrid: true, isPopUp: false) }
         #expect(row(on, 0, 97..<100) == "FF FF DD")
         #expect(row(on, 4, 0..<10) == "FF DD DD DD AA DD DD DD AA DD")
         #expect(column(on, 50, 17..<21) == "DD DD AA 00")

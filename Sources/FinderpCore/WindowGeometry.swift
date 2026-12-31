@@ -42,6 +42,42 @@ public enum WindowGeometry {
         return fixed
     }
 
+    /// Where a pop-up window goes. When open, its tab is `tabOffset` from its left edge.
+    public struct PopUp: Equatable, Sendable {
+        public var frame: CGRect
+        public var tabOffset: CGFloat
+        public var tabX: CGFloat
+
+        public init(frame: CGRect, tabOffset: CGFloat, tabX: CGFloat) {
+            self.frame = frame
+            self.tabOffset = tabOffset
+            self.tabX = tabX
+        }
+    }
+
+    /// Stands a pop-up window on the bottom of the screen. The tab stays where it
+    /// is, and `window` slides along behind it to stay on the screen. `inset` is
+    /// how far the tab is from the window's left edge when there is room.
+    public static func popUp(tabX: CGFloat, tab: CGSize, inset: CGFloat, window: CGSize, isOpen: Bool, screen: CGRect) -> PopUp {
+        let x = max(screen.minX + inset, min(tabX, screen.maxX - inset - tab.width))
+        guard isOpen else { return PopUp(frame: CGRect(x: x, y: screen.minY, width: tab.width, height: tab.height), tabOffset: 0, tabX: x) }
+        // The menu bar, and a little more, stays in reach.
+        let width = min(window.width, screen.width), height = min(window.height, screen.height - 40)
+        let left = max(screen.minX, min(x - inset, screen.maxX - width))
+        return PopUp(frame: CGRect(x: left, y: screen.minY, width: width, height: height), tabOffset: x - left, tabX: x)
+    }
+
+    /// The first place from the left with room for another tab.
+    public static func freeTabX(width: CGFloat, taken: [ClosedRange<CGFloat>], screen: CGRect, inset: CGFloat) -> CGFloat {
+        let gap: CGFloat = 4
+        var x = screen.minX + inset
+        for tab in taken.sorted(by: { $0.lowerBound < $1.lowerBound }) where tab.upperBound >= x {
+            if x + width + gap <= tab.lowerBound { break }
+            x = tab.upperBound + gap
+        }
+        return x + width <= screen.maxX ? x : screen.minX + inset
+    }
+
     /// Fits the window to its contents, moving it only as far as needed.
     public static func zoomed(_ frame: CGRect, ideal: CGSize, minimum: CGSize, screen: CGRect) -> CGRect {
         let width = min(screen.width, max(minimum.width, ideal.width))

@@ -38,10 +38,15 @@ import Testing
     }
     @Test func popUpWindowsAreSavedAndOldFilesStillLoad() async throws {
         var new = state(4)
-        new.popUp = PopUpPlace(tabX: 50, bottom: 0, content: CGSize(width: 300, height: 200), isOpen: false)
+        new.popUp = PopUpPlace(tabX: 50, bottom: 0, content: CGSize(width: 300, height: 200), isOpen: false, tabOffset: 40)
         let data = try JSONEncoder().encode(new)
         #expect(try JSONDecoder().decode(FolderViewState.self, from: data) == new)
         var old = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        // Before tabs could be part of the way along.
+        var popUp = try #require(old["popUp"] as? [String: Any])
+        popUp["tabOffset"] = nil
+        old["popUp"] = popUp
+        #expect(try JSONDecoder().decode(FolderViewState.self, from: JSONSerialization.data(withJSONObject: old)).popUp == PopUpPlace(tabX: 50, bottom: 0, content: CGSize(width: 300, height: 200), isOpen: false))
         old["popUp"] = nil
         #expect(try JSONDecoder().decode(FolderViewState.self, from: JSONSerialization.data(withJSONObject: old)) == state(4))
     }

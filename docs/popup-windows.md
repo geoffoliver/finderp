@@ -3,8 +3,9 @@
 Expands "Pop-up windows" in Stage 5 of [plan.md](plan.md). Asked for by Geoff, who put it ahead of
 Aqua on 2026-12-30. Tests are written before the code they cover.
 
-**Status: Geoff settled the open questions on 2026-12-30. P1 is built and tested (530 tests),
-and Geoff said it "looks awesome". P2 is next.**
+**Status: Geoff settled the open questions on 2026-12-30. P1 is done, and Geoff said it
+"looks awesome". P2 is built and tested (556 tests); Geoff tried it and said it "looks
+awesome". P3 is next.**
 
 ## What the recording shows
 
@@ -25,7 +26,38 @@ Times are seconds into it.
   the next window becomes active.
 - **Dragging a closed tab up (22 to 24):** makes an ordinary window of the full size.
 
-Not in it: dragging files over a tab, resizing, and opening an item from inside.
+Not in it: dragging files over a tab, resizing, and opening an item from inside. Two later recordings show more.
+
+### Second recording (11.19.17 PM, 48 seconds)
+
+- **Clicking elsewhere (43 to 47):** an open pop-up window closes to its tab at once, whether the click is on another
+  window (which becomes active) or on the desktop (nothing does). So in the Finder an open one is never inactive.
+- **Dragging a file onto the closed tab (18):** it opens within about a third of a second, much sooner than a folder
+  springs. The tab's folder icon darkens and the contents get the usual blue drop border. After the drop (20) it
+  closes at once, before the copy window appears.
+- **Right grip (24 to 27, and 38):** changes width and height together. The left edge, the bottom and the tab stay put.
+  The outline has the tab's shape, with lines for the strip, grips and scroll bars. The size changes on release.
+- **Dragging an open window by its tab (28 to 32):** the outline has the tab's shape for the first few points, then is a
+  plain window that follows the pointer both ways. Back at the bottom only the tab's outline shows, and
+  letting go there leaves a *closed* tab at the new place.
+- **Pulling a closed tab up part of the way (32 to 34):** the outline has the tab's shape, with the window's body below
+  it running off the screen. On release the window is open at that height, with its lower part, scroll arrows included,
+  below the edge of the screen. The size is not changed: closed and opened again, it has its full height.
+- **Dragging the tab of a window pulled up like that (35):** a few points up moved it up a few points. The outline
+  did not follow the pointer sideways.
+- **Where the tab is along the window (24 to 35):** it need not be at the left end. This one was about 70 points along,
+  and kept that place through resizing, moving and closing.
+- **Dragging a window down (15):** as in the first recording. The tab's shape appears with the pointer
+  roughly 15 points from the bottom.
+
+### Third recording (11.20.54 PM, 10 seconds)
+
+- A file is dragged onto the closed tab, which opens (2), then held over a folder inside (2.5 to 4). The folder darkens.
+- After about a second and a half the pop-up window closes to its tab, and the folder opens as an *ordinary* window, with
+  outlines growing from its icon, centred on the pointer, in front of the tab.
+- The drop goes into that window, which stays open afterwards.
+
+Still not seen: the left grip, a double-click on an item inside, and the drag leaving an opened pop-up without a drop.
 
 ## Looks (Mac OS 9)
 
@@ -36,8 +68,8 @@ Measured in points; the recording is compressed, so colours are matched to the o
 - There are no close, zoom or collapse boxes.
 - Below the tab the frame has a top edge 6 thick, then the strip. The sides are 4 thick (`00 FF AA 00` on the
   left, `00 EE 99 00` on the right), thinner than an ordinary window's 6. The shadow is grey (44).
-- A closed tab always looks active. How an open but inactive one looks was not recorded; ours follows
-  ordinary inactive windows.
+- A closed tab always looks active. An open one closes when another window is
+  clicked, so there is no inactive look to copy; ours, for when another app is in front, is our own.
 - The strip has a grip of diagonal lines in each top corner, 12 by 12, for resizing. The grid mark moves
   right to make room.
 - The bottom has no frame: the scroll bar touches the edge of the screen. The grow box is blank.
@@ -48,10 +80,10 @@ System 7 had no pop-up windows, so its tab will be our own, in that skin's black
 
 From memory of Mac OS 8 and 9, to check with Geoff by trying it:
 
-- Dragging files over a closed tab opens it after the spring delay, and it closes again when the
-  drag leaves or ends. Dropping on the closed tab puts them in the folder.
-- Opening an item from a pop-up window closes it to its tab.
-- The grips resize from the top corners. The bottom stays where it is.
+- A tab opened by dragging files over it closes again when the drag leaves. (That it opens, and closes after the drop,
+  is recorded.) Dropping on the closed tab puts them in the folder.
+- Opening an item from a pop-up window by double-click closes it to its tab. (Recorded for a folder that springs open.)
+- The left grip mirrors the right one, which is recorded.
 
 Ours:
 
@@ -66,8 +98,9 @@ Ours:
 
 1. **P1, the shape:** drawing the tab, frame and grips in both skins, with pixel tests. View > as Window and as
    Pop-up Window. Clicking the tab. Remembering it.
-2. **P2, dragging:** the tab sideways and up, a window down to the bottom, with outlines, and resizing by the grips.
-3. **P3, files:** springing open during a drag, dropping on a tab, closing after opening an item, and tabs
+2. **P2, dragging:** first, closing to the tab when another Finderp window is clicked. Then the tab sideways and up, a window down to the bottom, with outlines, pulling a
+   closed tab part of the way up, and resizing by the grips.
+3. **P3, files:** springing open during a drag (fast for a tab, and closing when a folder inside springs), dropping on a tab, closing after opening an item, and tabs
    coming back at start.
 
 Each piece ends with the web page brought up to date, and Geoff trying it.
@@ -95,6 +128,34 @@ Each piece ends with the web page brought up to date, and Geoff trying it.
 
 To try by hand (P1): View > as Pop-up Window and back; clicking the tab; several tabs side by side; Command-W;
 closing Finderp and opening the folder again; both skins; a tab behind the Dock. Dragging and resizing are P2.
+
+## P2, as built
+
+- `PopUpDrag` in `WindowGeometry.swift` says what letting go would leave: a closed tab, a window raised part of the
+  way, or an ordinary window. Once it has been an ordinary window it stays one until it is back at the bottom.
+- `ClassicWindow.pressTab` drags the tab and `dragGrip` resizes, each with an `OutlineWindow` (also used by `ZoomRects`).
+- An ordinary window is still moved by macOS. `followTitleDrag` only watches the pointer, and near the bottom hides the
+  window and shows the tab's outline. The recording shows an outline all the way; ours moves the real window.
+- `PopUpPlace.tabOffset` is how far along the window the tab is. Files saved by P1 load without it.
+- How far a window was pulled up is not saved, and closing the tab forgets it.
+- Closing when another window is chosen listens for `NSWindow.didBecomeMainNotification`, so it covers Settings and Find
+  too. Clicking the Mac's desktop makes Apple's Finder active, so like any other app it leaves the window open, in grey.
+- Clicking the tab of an open one that is not active only makes it active (Geoff, 2026-12-30). `wasActive(before:)` compares
+  times, because macOS can make the window active before it hands over the click.
+- "as Window" after dragging a window down goes back to where the drag began.
+- The left grip moves the left edge, and the tab only once the edge reaches it. Our guess, as it was not recorded.
+
+### To try by hand (P2)
+
+Tests use pretend mouse events. Geoff tried this on 2026-12-30 and liked it, without going through the list:
+
+1. Drag a window by its title bar to the bottom: the tab's outline, letting go there, and pulling back up instead.
+   Also a collapsed window, and one dragged down quickly.
+2. Drag a closed tab along, onto another tab, part of the way up, and all the way up.
+3. Drag an open one by its tab: up, and back down. Sideways alone does nothing, as in the recording.
+4. Both grips, also on a window pulled part of the way up, and near the right of the screen.
+5. Click another Finderp window while one is open; choose an ordinary window from the Window menu.
+6. With a second screen, drag a tab across.
 
 ## Decided by Geoff (2026-12-30)
 

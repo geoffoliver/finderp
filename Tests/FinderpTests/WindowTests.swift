@@ -22,6 +22,11 @@ import Testing
 /// tracking stops the run loop the tests are in, which silently ends them.
 final class ScriptedWindow: ClassicWindow {
     private var script: [NSEvent] = []
+    /// Whether clicks find it already active. Tests cannot count on being the active app.
+    var isActiveForClicks = true
+    override func wasActive(before event: NSEvent) -> Bool { isActiveForClicks }
+    /// Called before the button is let go.
+    var beforeRelease: (() -> Void)?
 
     func press(_ point: CGPoint, dragTo end: CGPoint? = nil) throws {
         if let end { script.append(try mouse(.leftMouseDragged, end)) }
@@ -36,7 +41,10 @@ final class ScriptedWindow: ClassicWindow {
                                         windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
     }
 
-    override func nextEvent(matching mask: NSEvent.EventTypeMask) -> NSEvent? { script.isEmpty ? nil : script.removeFirst() }
+    override func nextEvent(matching mask: NSEvent.EventTypeMask) -> NSEvent? {
+        if script.count == 1 { beforeRelease?() }
+        return script.isEmpty ? nil : script.removeFirst()
+    }
     override func nextEvent(matching mask: NSEvent.EventTypeMask, until: Date?, inMode mode: RunLoop.Mode, dequeue: Bool) -> NSEvent? {
         nextEvent(matching: mask)
     }

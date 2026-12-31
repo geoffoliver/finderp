@@ -55,12 +55,15 @@ public struct PopUpPlace: Codable, Sendable, Equatable {
     /// The size inside its edges.
     public var content: CGSize
     public var isOpen: Bool
+    /// From the window's left edge to the tab, or nil for as near as it goes.
+    public var tabOffset: CGFloat?
 
-    public init(tabX: CGFloat, bottom: CGFloat, content: CGSize, isOpen: Bool) {
+    public init(tabX: CGFloat, bottom: CGFloat, content: CGSize, isOpen: Bool, tabOffset: CGFloat? = nil) {
         self.tabX = tabX
         self.bottom = bottom
         self.content = content
         self.isOpen = isOpen
+        self.tabOffset = tabOffset
     }
 }
 

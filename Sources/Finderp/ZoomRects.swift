@@ -4,42 +4,57 @@ import FinderpCore
 /// The outlines that fly between an icon and its window.
 @MainActor
 enum ZoomRects {
-    private static let outline = NSColor(deviceWhite: 0.53, alpha: 1)
-
     /// Opens from the icon to the window, or closes the other way. Calls `done`
     /// when finished, straight away if motion is turned off.
     static func run(icon: CGRect?, window end: CGRect, closing: Bool = false, then done: @escaping () -> Void) {
         guard let icon, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return done() }
         let steps = WindowGeometry.zoomSteps(from: icon, to: end), rects = closing ? steps.reversed() : steps
-        let area = rects.reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -1, dy: -1).integral
-        let window = NSWindow(contentRect: area, styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.ignoresMouseEvents = true
-        window.level = .floating
-        window.animationBehavior = .none
-        window.collectionBehavior = [.transient, .ignoresCycle]
-        let view = OutlineView(frame: CGRect(origin: .zero, size: area.size))
-        window.contentView = view
-        window.orderFront(nil)
+        let window = OutlineWindow()
+        var shown: [CGRect] = []
         Task {
             for rect in rects {
-                view.rects.append(rect.offsetBy(dx: -area.minX, dy: -area.minY))
-                view.display()
+                shown += WindowGeometry.outline(rect)
+                window.show(shown)
                 try? await Task.sleep(for: .milliseconds(18))
             }
             window.orderOut(nil)
             done()
         }
     }
+}
+
+/// Shows lines over everything else, such as the shape of a window being dragged.
+final class OutlineWindow: NSWindow {
+    private let view = OutlineView()
+
+    init() {
+        super.init(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        ignoresMouseEvents = true
+        level = .floating
+        animationBehavior = .none
+        collectionBehavior = [.transient, .ignoresCycle]
+        contentView = view
+    }
+
+    /// `lines` are rectangles to fill, on the screen.
+    func show(_ lines: [CGRect]) {
+        let area = lines.reduce(CGRect.null) { $0.union($1) }.integral
+        guard !area.isEmpty else { return orderOut(nil) }
+        view.lines = lines.map { $0.offsetBy(dx: -area.minX, dy: -area.minY) }
+        setFrame(area, display: false)
+        view.display()
+        if !isVisible { orderFrontRegardless() }
+    }
 
     private final class OutlineView: NSView {
-        var rects: [CGRect] = []
+        var lines: [CGRect] = []
         override func draw(_ dirtyRect: NSRect) {
-            outline.setFill()
-            rects.forEach { $0.frame(withWidth: 1) }
+            NSColor(deviceWhite: 0.53, alpha: 1).setFill()
+            lines.forEach { $0.fill() }
         }
     }
 }

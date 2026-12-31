@@ -277,7 +277,7 @@ fresh.
 - Clicking the tab closes the window down to the tab, and clicking it again opens it.
 - Dragging the tab left or right moves it along the bottom. Dragging it up makes an
   ordinary window again.
-- To decide: how it shares the bottom of the screen with the Dock.
+- Tabs sit at the true bottom of the screen, even where the Dock covers them.
 
 ### Icons redrawn from the originals
 

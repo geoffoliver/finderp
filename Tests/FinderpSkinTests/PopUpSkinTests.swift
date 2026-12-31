@@ -51,7 +51,7 @@ import Testing
         let c = canvas(CGSize(width: 110, height: 19)) {
             NSColor.white.setFill()
             CGRect(x: 0, y: 0, width: 110, height: 19).fill()
-            skin.drawPopUpTitle("Documents", icon: NSImage(size: CGSize(width: 16, height: 16)), in: CGRect(x: 0, y: 0, width: 110, height: 19), font: charcoal, active: true)
+            skin.drawPopUpTitle("Documents", icon: NSImage(size: CGSize(width: 16, height: 16)), in: CGRect(x: 0, y: 0, width: 110, height: 19), font: charcoal, active: true, isTarget: false)
         }
         func ink(_ y: Int, _ x: Range<Int>) -> String { x.map { c.rgb($0, y)[0] < 0x50 ? "#" : "." }.joined() }
         // The D and the o.
@@ -90,10 +90,39 @@ import Testing
         let tab = CGRect(x: m.tabInset, y: 0, width: width, height: m.tabHeight), body = CGRect(x: 0, y: m.tabHeight, width: 200, height: 60)
         let c = canvas(CGSize(width: 202, height: 80)) {
             seven.drawPopUp(tab: tab, body: body, active: true)
-            seven.drawPopUpTitle("Documents", icon: nil, in: tab, font: chicago, active: true)
+            seven.drawPopUpTitle("Documents", icon: nil, in: tab, font: chicago, active: true, isTarget: false)
         }
         #expect(c.rgb(0, 40) == [0, 0, 0] && c.rgb(199, 40) == [0, 0, 0] && c.rgb(100, Int(body.maxY) - 1) == [0, 0, 0])
         #expect(c.rgb(1, 40) == [255, 255, 255] && c.rgb(Int(tab.maxX) + 6, 5) == [0, 0, 255])
         #expect(c.rgb(Int(tab.midX), 0) == [0, 0, 0])
+    }
+
+    /// While something is dragged over the folder, as in the second recording.
+    @Test func theIconDarkensUnderADrag() {
+        let icon = NSImage(size: CGSize(width: 16, height: 16), flipped: true) { NSColor(deviceWhite: 0.8, alpha: 1).setFill(); $0.insetBy(dx: 2, dy: 2).fill(); return true }
+        let tab = CGRect(x: 0, y: 0, width: 110, height: 19)
+        func draw(_ isTarget: Bool) -> Canvas {
+            canvas(tab.size) {
+                NSColor.white.setFill()
+                tab.fill()
+                skin.drawPopUpTitle("Documents", icon: icon, in: tab, font: charcoal, active: true, isTarget: isTarget)
+            }
+        }
+        let plain = draw(false), dark = draw(true)
+        #expect(plain.rgb(15, 11)[0] == 0xCC && (0x60...0x6C).contains(dark.rgb(15, 11)[0]))
+        // Only the icon, not the space around it or the name.
+        #expect(dark.rgb(7, 3) == [255, 255, 255] && levels(dark, 9, 24..<110) == levels(plain, 9, 24..<110))
+    }
+
+    /// Its tabs have no icon, so the whole tab is chosen as an icon's name would be.
+    @Test func systemSevensTabTurnsBlackUnderADrag() {
+        let seven = SystemSevenSkin(), tab = CGRect(x: 2, y: 0, width: 110, height: seven.metrics.popUp.tabHeight)
+        let chicago = ResolvedFont(font: NSFont(name: "ChicagoBold", size: 12)!, family: "Chicago", requested: "Chicago", smooth: false, greysEdges: false)
+        let c = canvas(CGSize(width: 120, height: 40)) {
+            seven.drawPopUp(tab: tab, body: nil, active: true)
+            seven.drawPopUpTitle("Documents", icon: nil, in: tab, font: chicago, active: true, isTarget: true)
+        }
+        #expect(c.rgb(6, 10) == [0, 0, 0] && c.rgb(108, 10) == [0, 0, 0])
+        #expect((14..<100).contains { c.rgb($0, 10) == [255, 255, 255] })
     }
 }

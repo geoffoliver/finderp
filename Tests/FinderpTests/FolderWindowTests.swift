@@ -163,7 +163,7 @@ extension WindowTests { @MainActor @Suite(.serialized) final class FolderWindowT
         let c = try await show(FolderPath.computer, .icons)
         try await wait("never loaded") { if case .items = self.status(c) { true } else { false } }
         #expect(c.window?.title == FolderPath.computer.displayName && c.window?.title != "Volumes")
-        #expect(c.iconFrame(for: URL(fileURLWithPath: "/")) != nil)
+        try await wait("no icon for the startup disk") { c.iconFrame(for: URL(fileURLWithPath: "/")) != nil }
         let up = NSMenuItem(title: "", action: #selector(FolderWindowController.openEnclosingFolder(_:)), keyEquivalent: "")
         #expect(!c.validateMenuItem(up))
         try await snapshot(c, "computer")

@@ -90,10 +90,14 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         container.onBack = { [weak self] in self?.goBack(nil) }
         container.onForward = { [weak self] in self?.goForward(nil) }
         container.onRetry = { [weak self] in self?.tree.retry() }
-        drop.canReceive = { [weak self] in self?.canReceive ?? false }
+        window.drop = drop
+        window.isDropTarget = false
+        // A closed tab takes things too.
+        drop.canReceive = { [weak self] in self?.isReady ?? false }
         drop.onTarget = { [weak self] folder, item in
             self?.content.dropTarget = item?.url
             self?.container.isDropTarget = folder != nil && item == nil
+            self?.classicWindow?.isDropTarget = folder != nil && item == nil
         }
         drop.onDrop = { [weak self] action, urls, folder in
             self?.onReceive?()
@@ -414,6 +418,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     private var isShaded: Bool { classicWindow?.isShaded ?? false }
     var isPopUp: Bool { classicWindow?.popUp != nil }
+    /// Does nothing to an ordinary window.
+    func closeToTab() { if isPopUp { classicWindow?.setShaded(true) } }
     private var isDisconnected: Bool { if case .disconnected = model.phase { true } else { false } }
     /// Nothing may happen to items that cannot be seen.
     private var isOutOfSight: Bool { isShaded || isDisconnected }
@@ -427,7 +433,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         return isOutOfSight || content.renamer.url != nil || items.contains { $0.isVolume || commands.trash.contains($0.url) } ? [] : items.map(\.url)
     }
 
-    private var canReceive: Bool { !isShaded && !FolderPath.isComputer(folder) && model.phase == .loaded }
+    private var isReady: Bool { !FolderPath.isComputer(folder) && model.phase == .loaded }
+    private var canReceive: Bool { !isShaded && isReady }
     private var canMakeFolder: Bool { canReceive && !isInTrash && content.renamer.url == nil }
     private var canCopy: Bool { !isOutOfSight && content.renamer.url == nil && !content.selectedURLs.isEmpty }
     private var canPaste: Bool { canMakeFolder && commands.pasteboard.hasFiles }

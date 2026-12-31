@@ -25,6 +25,8 @@ final class ScriptedWindow: ClassicWindow {
     /// Whether clicks find it already active. Tests cannot count on being the active app.
     var isActiveForClicks = true
     override func wasActive(before event: NSEvent) -> Bool { isActiveForClicks }
+    var isMainForMenus = false
+    override var isMainWindow: Bool { isMainForMenus || super.isMainWindow }
     /// Called before the button is let go.
     var beforeRelease: (() -> Void)?
 

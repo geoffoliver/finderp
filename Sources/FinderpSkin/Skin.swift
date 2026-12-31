@@ -106,7 +106,8 @@ public protocol Skin: AnyObject {
     func popUpTabWidth(_ title: String, hasIcon: Bool, font: ResolvedFont) -> CGFloat
     /// `body` is the window below the tab, or nil when only the tab shows. Both leave out the shadow.
     func drawPopUp(tab: CGRect, body: CGRect?, active: Bool)
-    func drawPopUpTitle(_ title: String, icon: NSImage?, in tab: CGRect, font: ResolvedFont, active: Bool)
+    /// `isTarget` is while something is dragged over the folder.
+    func drawPopUpTitle(_ title: String, icon: NSImage?, in tab: CGRect, font: ResolvedFont, active: Bool, isTarget: Bool)
     /// Where the grow box is in other windows.
     func drawPopUpCorner(in rect: CGRect, active: Bool)
     /// `buttons` is how much of the right side the Back and Forward buttons take.

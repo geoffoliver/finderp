@@ -14,7 +14,7 @@ final class DropHandler {
     var onDrop: ((DropRule.Action, [URL], _ folder: URL) -> Void)?
     var onPromises: (([NSFilePromiseReceiver], _ folder: URL) -> Void)?
     var onEnter: (() -> Void)?
-    /// Called when a drag has stayed over a folder for this many seconds. Nil turns it off.
+    /// Called when a drag has stayed over a folder, or this folder's own tab, for this many seconds. Nil turns it off.
     var onSpring: ((URL) -> Void)?
     var springDelay: () -> Double? = { nil }
 
@@ -42,6 +42,14 @@ final class DropHandler {
         let (operation, target, _) = decide(info, over: item)
         onTarget?(operation.isEmpty ? nil : target, operation.isEmpty ? nil : Self.holder(item))
         hover(Self.holder(item).map(\.url).flatMap { isInsideDragged($0) ? nil : $0 })
+        return operation
+    }
+
+    /// Over the tab of the folder's own window, which opens sooner than a folder does.
+    func updatedOverTab(_ info: any NSDraggingInfo) -> NSDragOperation {
+        let (operation, target, _) = decide(info, over: nil)
+        onTarget?(operation.isEmpty ? nil : target, nil)
+        hover(isInsideDragged(folder) ? nil : folder, atMost: 0.3)
         return operation
     }
 
@@ -90,13 +98,13 @@ final class DropHandler {
         return (action == .copy ? .copy : mask.contains(.move) ? .move : .generic, target, action)
     }
 
-    private func hover(_ folder: URL?) {
+    private func hover(_ folder: URL?, atMost longest: Double = .infinity) {
         guard folder != hovered else { return }
         hovered = folder
         spring?.cancel()
         guard let folder, let delay = springDelay() else { return }
         spring = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
+            try? await Task.sleep(for: .seconds(min(delay, longest)))
             if !Task.isCancelled { self?.onSpring?(folder) }
         }
     }

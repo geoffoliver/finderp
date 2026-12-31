@@ -53,7 +53,9 @@ Each needs one screenshot, taken the same way:
 
 - Scrolling with the arrows, track and knob; the box corners; edge resizing and
   its cursors
-- macOS window tiling, and any window manager, since `.resizable` is gone
+- Any window manager, since `.resizable` is gone. macOS's own tiling moved windows without
+  resizing them (found by Geoff, 2026-12-30). `ClassicWindow.allowTiling` now puts `.resizable`
+  back during a title drag or a Window menu command, and for a second after
 - Expanding folders on a real server
 - The path menu and the closing animation
 

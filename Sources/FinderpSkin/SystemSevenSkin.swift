@@ -167,8 +167,10 @@ public final class SystemSevenSkin: Skin {
         fill(CGRect(x: inside.maxX - 1, y: inside.minY, width: 1, height: inside.height), "M")
     }
 
-    public func drawPopUpTitle(_ title: String, icon: NSImage?, in tab: CGRect, font: ResolvedFont, active: Bool) {
-        SkinText.drawLine(SkinText.attributed(title, font: font, color: active ? palette.text : palette.inactiveText),
+    public func drawPopUpTitle(_ title: String, icon: NSImage?, in tab: CGRect, font: ResolvedFont, active: Bool, isTarget: Bool) {
+        // With no icon to darken, the whole tab is.
+        if isTarget { fill(CGRect(x: tab.minX + 1, y: tab.minY + 2, width: tab.width - 2, height: tab.height - 2), "#") }
+        SkinText.drawLine(SkinText.attributed(title, font: font, color: isTarget ? .white : active ? palette.text : palette.inactiveText),
                           in: CGRect(x: tab.minX + 12, y: tab.minY, width: max(0, tab.width - 24), height: tab.height), font: font)
     }
 

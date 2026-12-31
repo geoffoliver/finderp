@@ -87,6 +87,12 @@ final class Preferences {
     /// No window shows these all the time, so nothing is told of the change.
     private func setServers(_ servers: [String]) { defaults.set(Array(servers.prefix(10)), forKey: "recentServers") }
 
+    /// The paths of folders with windows, for the next start, the front one last. Nothing is told of the change.
+    var openFolders: [String] {
+        get { defaults.stringArray(forKey: "openFolders") ?? [] }
+        set { if newValue != openFolders { defaults.set(newValue, forKey: "openFolders") } }
+    }
+
     private func set(_ value: Any, _ key: String) {
         defaults.set(value, forKey: key)
         NotificationCenter.default.post(name: .preferencesDidChange, object: self)

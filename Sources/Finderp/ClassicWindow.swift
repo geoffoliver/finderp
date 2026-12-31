@@ -16,8 +16,12 @@ class ClassicWindow: NSWindow {
     /// The small icon beside the title, and the menu for Command-clicking it.
     var titleIcon: NSImage? { didSet { frameView.needsDisplay = true } }
     var titleMenu: (() -> NSMenu)?
+    /// Whether something is being dragged over the folder. Shows on a tab.
+    var isDropTarget = false { didSet { if isDropTarget != oldValue, popUp != nil { frameView.needsDisplay = true } } }
     /// Whether double-clicking the title bar collapses the window.
     var collapsesOnDoubleClick: () -> Bool = { true }
+    /// Takes what is dropped on a pop-up window's tab.
+    weak var drop: DropHandler?
     weak var undoHandler: (any WindowUndoHandler)?
     var looksActive: Bool { isMainWindow || isKeyWindow }
 
@@ -75,6 +79,28 @@ class ClassicWindow: NSWindow {
     /// The style mask leaves this out because macOS would then cover the corners
     /// of the title bar, boxes included. `ClassicFrameView` resizes instead.
     override var isResizable: Bool { !isShaded && popUp == nil }
+
+    private var tiling: Task<Void, Never>?
+    /// Lets macOS fit the window to half the screen, and so on, which it does
+    /// only for windows with this in their style. It goes again soon afterwards.
+    func allowTiling(while isWanted: @escaping () -> Bool = { false }) {
+        guard isResizable else { return }
+        styleMask.insert(.resizable)
+        tiling?.cancel()
+        tiling = Task { [weak self] in
+            while isWanted(), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+            // The window takes a moment to get there.
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { self?.endTiling() }
+        }
+    }
+    private func endTiling() {
+        tiling?.cancel()
+        tiling = nil
+        if styleMask.contains(.resizable) { styleMask.remove(.resizable) }
+    }
+    /// A command was chosen in the Window menu, by mouse or keyboard.
+    fileprivate func windowMenuUsed() { if looksActive { allowTiling() } }
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     override var title: String {
@@ -111,6 +137,7 @@ class ClassicWindow: NSWindow {
 
     func setShaded(_ shaded: Bool) {
         guard shaded != isShaded else { return }
+        endTiling()
         if popUp != nil {
             popUp?.isOpen = !shaded
             hidden = 0
@@ -178,6 +205,7 @@ class ClassicWindow: NSWindow {
 
     /// `old` is where to go back to as an ordinary window, if not where it is now.
     func becomePopUp(_ place: PopUpPlace, from old: CGRect? = nil, hidden: CGFloat = 0) {
+        endTiling()
         if popUp == nil {
             ordinaryFrame = old ?? expandedFrame
             expandedHeight = nil
@@ -273,7 +301,7 @@ class ClassicWindow: NSWindow {
     /// the screen, where it takes the shape of a tab.
     func followTitleDrag(from pointer: CGPoint) {
         let before = expandedFrame, m = look.skin.metrics
-        let content = CGSize(width: before.width - 2 * m.border - m.shadow, height: before.height - m.titleBarHeight - m.border - m.shadow)
+        allowTiling(while: isMouseDown)
         var drag = PopUpDrag(left: frame.minX, top: frame.maxY, pointer: pointer, tabOffset: m.popUp.tabInset, tabHeight: m.popUp.tabHeight,
                              height: before.height, screen: screenFrame(at: pointer), isWindow: true)
         titleDrag?.cancel()
@@ -285,6 +313,9 @@ class ClassicWindow: NSWindow {
             while let self, !Task.isCancelled, isVisible, isMouseDown() {
                 let now = mouseLocation(), screen = screenFrame(at: now), shape = drag.move(to: now, screen: screen)
                 if case .closed = shape {
+                    // Not the size it began with, as macOS may have taken it out of a tile.
+                    let full = expandedFrame.size
+                    let content = CGSize(width: full.width - 2 * m.border - m.shadow, height: full.height - m.titleBarHeight - m.border - m.shadow)
                     let place = PopUpPlace(tabX: 0, bottom: screen.minY, content: content, isOpen: true)
                     tab = (shape, place)
                     alphaValue = 0
@@ -511,6 +542,15 @@ final class ClassicFrameView: NSView {
                     window.anotherBecameActive()
                 }
             },
+            NotificationCenter.default.addObserver(forName: NSMenu.willSendActionNotification, object: nil, queue: nil) { [weak self] notification in
+                // This has to be done before the command is.
+                nonisolated(unsafe) let used = notification.object as? NSMenu
+                MainActor.assumeIsolated {
+                    var menu = used
+                    while let next = menu?.supermenu, menu !== NSApp.windowsMenu { menu = next }
+                    if let menu, menu === NSApp.windowsMenu { (self?.window as? ClassicWindow)?.windowMenuUsed() }
+                }
+            },
             NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { (self?.window as? ClassicWindow)?.standAtBottom() }
             },
@@ -521,6 +561,7 @@ final class ClassicFrameView: NSView {
 
     /// It became a pop-up window or an ordinary one.
     fileprivate func formChanged() {
+        if isPopUp { registerForDraggedTypes(DropHandler.types) } else { unregisterDraggedTypes() }
         needsLayout = true
         activityChanged()
         window?.invalidateCursorRects(for: self)
@@ -621,7 +662,7 @@ final class ClassicFrameView: NSView {
             let active = isShaded || isInActiveWindow
             let body = isShaded ? nil : CGRect(x: 0, y: tab.maxY, width: frameRect.width, height: bounds.height - tab.maxY)
             look.skin.drawPopUp(tab: tab, body: body, active: active)
-            return look.skin.drawPopUpTitle(window.title, icon: window.titleIcon, in: tab, font: look.font(.system), active: active)
+            return look.skin.drawPopUpTitle(window.title, icon: window.titleIcon, in: tab, font: look.font(.system), active: active, isTarget: window.isDropTarget)
         }
         look.skin.drawFrame(frameRect, active: isInActiveWindow)
         guard let ridges, let window = window as? ClassicWindow else { return }
@@ -629,6 +670,36 @@ final class ClassicFrameView: NSView {
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    // MARK: Drops on a tab
+
+    /// The folder's drop handler, while a drag is over the tab.
+    private var tabDrop: DropHandler?
+
+    override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(info) }
+    /// This hears of drags anywhere in the window that its contents do not take.
+    override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
+        guard isPopUp, tab.contains(convert(info.draggingLocation, from: nil)), let drop = (window as? ClassicWindow)?.drop else {
+            draggingExited(info)
+            return []
+        }
+        if tabDrop == nil {
+            tabDrop = drop
+            drop.onEnter?()
+        }
+        return drop.updatedOverTab(info)
+    }
+    override func draggingExited(_ info: (any NSDraggingInfo)?) {
+        tabDrop?.exited()
+        tabDrop = nil
+    }
+    override func draggingEnded(_ info: any NSDraggingInfo) { draggingExited(info) }
+    override func prepareForDragOperation(_ info: any NSDraggingInfo) -> Bool { true }
+    override func performDragOperation(_ info: any NSDraggingInfo) -> Bool {
+        defer { tabDrop = nil }
+        return tabDrop?.perform(info, over: nil) ?? false
+    }
+    override func concludeDragOperation(_ info: (any NSDraggingInfo)?) {}
 
     // MARK: Resizing
 

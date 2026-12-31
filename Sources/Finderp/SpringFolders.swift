@@ -7,6 +7,8 @@ final class SpringFolders {
     /// Replaced in tests.
     var isMouseDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
     var close: (String) -> Void = { _ in }
+    /// Whether the pointer is outside a pop-up window. Ordinary windows wait for the drag to end.
+    var hasLeft: (String) -> Bool = { _ in false }
     /// Paths, in the order they opened.
     private(set) var open: [String] = []
     private var receiver: String?
@@ -19,12 +21,25 @@ final class SpringFolders {
         // another app, so this watches the mouse button.
         if watching == nil {
             watching = Task { [weak self] in
-                while self?.isMouseDown() == true { try? await Task.sleep(for: .milliseconds(100)) }
+                var away: [String: Int] = [:]
+                while let self, isMouseDown() {
+                    away = Dictionary(uniqueKeysWithValues: open.filter(hasLeft).map { ($0, away[$0, default: 0] + 1) })
+                    // Long enough to cut a corner on the way to something inside.
+                    if let first = open.firstIndex(where: { away[$0, default: 0] > 4 }) { shut(Array(open[first...])) }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
                 // The drop itself arrives a moment later.
                 try? await Task.sleep(for: .milliseconds(300))
                 self?.finish()
             }
         }
+    }
+
+    /// A tab is a fresh start, so everything else that opened closes.
+    func restart(with id: String) {
+        returning?.cancel()
+        shut(open.filter { $0 != id })
+        if !open.contains(id) { add(id) }
     }
 
     func remove(_ id: String) { open.removeAll { $0 == id } }

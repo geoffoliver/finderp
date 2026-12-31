@@ -29,7 +29,11 @@ import Testing
         user.arguments = ["-f", file.path]
         user.standardOutput = FileHandle.nullDevice
         try user.run()
-        defer { user.terminate(); user.waitUntilExit() }
+        defer {
+            user.terminate()
+            // `waitUntilExit` can miss the exit here, and then waits for ever.
+            for _ in 0..<200 where user.isRunning { usleep(10_000) }
+        }
         try await Task.sleep(for: .milliseconds(500))
         await #expect(throws: EjectError.inUse(by: "tail")) { try await DiskEjector.system.eject(disk.url) }
         #expect(try String(contentsOf: file, encoding: .utf8) == "text")

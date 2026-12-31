@@ -4,8 +4,8 @@ Expands "Pop-up windows" in Stage 5 of [plan.md](plan.md). Asked for by Geoff, w
 Aqua on 2026-12-30. Tests are written before the code they cover.
 
 **Status: Geoff settled the open questions on 2026-12-30. P1 is done, and Geoff said it
-"looks awesome". P2 is built and tested (556 tests); Geoff tried it and said it "looks
-awesome". P3 is next.**
+"looks awesome". P2 is done; Geoff tried it and said it "looks awesome". P3 is done
+(578 tests); Geoff tried it and said it "looks great". Pop-up windows are finished.**
 
 ## What the recording shows
 
@@ -88,7 +88,7 @@ From memory of Mac OS 8 and 9, to check with Geoff by trying it:
 Ours:
 
 - Whether a folder is a pop-up window, where, and whether it is open are remembered with its view.
-- Closed tabs that were there when Finderp quit come back when it starts. Ordinary windows do not, as now.
+- Tabs and ordinary windows that were there when Finderp quit come back when it starts.
 - A tab dropped on another slides to the nearest free place, if there is one.
 - Command-W on a pop-up window closes it to the tab. "as Window" or dragging it up makes it ordinary again.
 - With one window for all folders, a pop-up window keeps its folder, and folders opened from it use the ordinary window.
@@ -157,8 +157,41 @@ Tests use pretend mouse events. Geoff tried this on 2026-12-30 and liked it, wit
 5. Click another Finderp window while one is open; choose an ordinary window from the Window menu.
 6. With a second screen, drag a tab across.
 
+## P3, as built
+
+- `ClassicFrameView` takes drags only while its window is a pop-up window, and only over the tab. It hands them to the
+  folder's `DropHandler` (`updatedOverTab`), so what can be dropped is decided in the same place as in the window.
+- The tab opens after 0.3 seconds, or the setting's delay if that is shorter. With spring-loaded folders turned off
+  it stays closed, but still takes drops.
+- `SpringFolders` keeps tabs in the same list as folders that sprang open. A tab closes when it takes a drop, when the drag ends,
+  or half a second after the pointer leaves the window. Going to another tab closes everything that sprang open.
+- One opened by hand stays open after a drop.
+- A folder that springs open inside closes the pop-up window once its own is on the way. That also goes for one opened
+  by hand, as in the double-click. A folder whose own window is a closed tab opens that tab instead.
+- Opening items by double-click, menu or keyboard closes the pop-up window. Open With does not.
+- `Preferences.openFolders` lists the folders with windows, from the back, and `AppDelegate.restoreWindows` brings them back, tabs
+  closed. Ordinary windows come back too (Geoff noticed that they did not, 2026-12-31). A new window opens only if no ordinary
+  one comes back. macOS closes every window of an app that quits, so `applicationWillTerminate` freezes the list first; without
+  that, tabs were lost. A folder that cannot be found at the start is dropped from the list.
+- During a drag the icon in the tab darkens. System 7's tab has no icon, so all of it turns black, which is our own.
+
+### To try by hand (P3)
+
+AppKit's own dragging cannot run in tests, so these matter:
+
+1. Drag a file onto a closed tab and let go at once. Then hold it there until the tab opens, and drop it inside.
+2. Hold it over a tab, then leave without dropping.
+3. Through a tab into a folder inside, and drop it in the window that opens.
+4. From one tab to another. Also from Apple's Finder, and with a tab the Dock covers.
+5. Double-click a folder and a document in a pop-up window.
+6. Quit with two or more tabs and two or more windows, and start again.
+7. Tiling (not a pop-up window): drag an ordinary window to the left, right and top of the screen, and away again; the
+   same from Window > Move & Resize; then click the outer corners of its boxes.
+
 ## Decided by Geoff (2026-12-30)
 
+0. **Losing focus:** Mac OS 9 closed them as soon as they were not in front. Geoff prefers ours, which stay open in grey behind
+   other apps, as a bigger place to drag to.
 1. **The Dock:** tabs sit at the true bottom of the screen, even where the Dock covers them. Geoff wants
    that freedom.
 2. **Other apps:** tabs go behind with the rest of Finderp's windows, as in Mac OS 9 (Geoff checked in SheepShaver).

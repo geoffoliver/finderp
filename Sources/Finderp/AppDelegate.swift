@@ -50,7 +50,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.loader = loader
         progress = ProgressWindowController(commands: commands)
         super.init()
-        springs.close = { [weak self] in self?.windows[$0]?.window?.close() }
+        springs.close = { [weak self] in
+            guard let controller = self?.windows[$0] else { return }
+            // A pop-up window goes back to its tab.
+            if controller.isPopUp { controller.closeToTab() } else { controller.window?.close() }
+        }
+        springs.hasLeft = { [weak self] in
+            guard let window = self?.windows[$0]?.window as? ClassicWindow, window.popUp?.isOpen == true else { return false }
+            return !window.frame.insetBy(dx: -2, dy: -2).contains(window.mouseLocation())
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(filesChanged(_:)), name: .filesDidChange, object: commands)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(diskGone(_:)), name: NSWorkspace.didUnmountNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(diskCame(_:)), name: NSWorkspace.didMountNotification, object: nil)
@@ -59,8 +67,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) { NSApp.mainMenu = MainMenu.build() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if windows.isEmpty && opening.isEmpty { openFolder(preferences.newWindowFolder) }
+        restoreWindows()
         NSApp.activate()
+    }
+
+    /// macOS closes every window after this, which must not empty the list.
+    func applicationWillTerminate(_ notification: Notification) {
+        listWindows()
+        isQuitting = true
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -213,13 +227,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func open(_ items: [FileItem], in controller: FolderWindowController?) {
-        guard Self.agrees(toOpen: items.count, "items") else { return }
+        guard !items.isEmpty, Self.agrees(toOpen: items.count, "items") else { return }
         // Several folders cannot share a window.
         let reused = items.count == 1 ? host(for: controller) : nil
         for item in items {
             // Looking first could wait for a lost server, with nothing to see meanwhile.
             if item.isVolume { openFolder(item.url, in: reused, from: iconFrame(of: item.url)) } else { open(item.url, in: reused, from: iconFrame(of: item.url)) }
         }
+        // Last, because icons in a closed one are nowhere.
+        controller?.closeToTab()
     }
 
     /// Asks first if that is a lot.
@@ -297,11 +313,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         FolderPath.enclosing(url).flatMap { windows[$0.path]?.iconFrame(for: url) }
     }
 
+    /// Folders whose windows have yet to come back, by path.
+    private var returning: [String] = []
+    private var isQuitting = false
+
+    /// Brings back the windows that were there when Finderp quit, with tabs
+    /// closed. Opens a new window if that leaves no ordinary one.
+    func restoreWindows() {
+        let isFirst = windows.isEmpty && opening.isEmpty, ids = preferences.openFolders
+        returning = ids
+        // All at once, but shown in order, from the back.
+        let found = ids.map { id in
+            (id, Task { [store] () -> (key: FolderKey, state: FolderViewState?)? in
+                guard let key = await FolderKey.resolveAsync(URL(fileURLWithPath: id, isDirectory: true)) else { return nil }
+                return (key, await store.state(for: key))
+            })
+        }
+        Task {
+            var front: FolderWindowController?
+            for (id, saved) in found {
+                // A server may take its time, and holds up only its own window.
+                if await first(within: .seconds(1), { _ = await saved.value; return true }) == true {
+                    if let back = bringBack(id, await saved.value), !back.isPopUp { front = back }
+                } else { Task { bringBack(id, await saved.value) } }
+            }
+            // Something may have been opened meanwhile.
+            guard isFirst, opening.isEmpty else { return }
+            if let front { front.window?.makeKeyAndOrderFront(nil) } else if windows.values.allSatisfy(\.isPopUp) { openFolder(preferences.newWindowFolder) }
+        }
+    }
+
+    /// `saved` is nil if the folder is no longer there.
+    @discardableResult
+    private func bringBack(_ id: String, _ saved: (key: FolderKey, state: FolderViewState?)?) -> FolderWindowController? {
+        returning.removeAll { $0 == id }
+        defer { listWindows() }
+        guard let saved, windows[id] == nil, !opening.contains(id) else { return nil }
+        var state = saved.state ?? FolderViewState(frame: nextFrame())
+        state.frame = reachable(state.frame)
+        state.popUp?.isOpen = false
+        let controller = make(URL(fileURLWithPath: id, isDirectory: true), state: state, key: Task { saved.key })
+        if !controller.isPopUp { lastOrigin = CGPoint(x: state.frame.minX, y: state.frame.maxY) }
+        controller.window?.orderFront(nil)
+        return controller
+    }
+
+    private func reachable(_ frame: CGRect) -> CGRect {
+        WindowGeometry.reachable(frame, titleHeight: look.skin.metrics.titleBarHeight, screens: NSScreen.screens.map(\.visibleFrame))
+    }
+
+    /// Notes which folders have windows, for the next start. The front one is last.
+    private func listWindows() {
+        guard !isQuitting else { return }
+        let order = Dictionary(NSApp.orderedWindows.enumerated().map { (ObjectIdentifier($1), $0) }, uniquingKeysWith: min)
+        func depth(_ controller: FolderWindowController) -> Int { controller.window.flatMap { order[ObjectIdentifier($0)] } ?? -1 }
+        let shown = windows.map { (id: $0, depth: depth($1)) }.sorted { ($0.depth, $0.id) > ($1.depth, $1.id) }.map(\.id)
+        preferences.openFolders = returning.filter { windows[$0] == nil } + shown
+    }
+
     enum Step { case visit, back, forward }
 
     /// `controller` is one whose window should show the folder, unless another
     /// window has it already. `icon` is where a new window should appear to come from.
-    func openFolder(_ folder: URL, in controller: FolderWindowController? = nil, _ step: Step = .visit, from icon: CGRect? = nil, select item: URL? = nil, isSpring: Bool = false) {
+    func openFolder(_ folder: URL, in controller: FolderWindowController? = nil, _ step: Step = .visit, from icon: CGRect? = nil, select item: URL? = nil, isSpring: Bool = false, leaving parent: FolderWindowController? = nil) {
         let id = folder.standardizedFileURL.path
         if let existing = windows[id] {
             // This is the latest choice, so an earlier one must not follow it.
@@ -340,6 +414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // The drag may have gone elsewhere or ended meanwhile.
             if isSpring, !springs.open.contains(id) { return }
             show(folder, id: id, state: state, key: key, icon: icon ?? iconFrame(of: folder), isSpring: isSpring)
+            if let parent { leave(parent) }
         }
     }
 
@@ -368,19 +443,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Opens a folder during a drag, until the drag goes elsewhere or ends.
-    private func spring(_ folder: URL) {
-        let id = folder.standardizedFileURL.path
+    /// If the folder is the window's own, the drag is over its tab.
+    private func spring(_ folder: URL, from controller: FolderWindowController?) {
+        let id = folder.standardizedFileURL.path, parent = controller?.isPopUp == true && controller !== windows[id] ? controller : nil
         if let existing = windows[id] {
+            if existing.isPopUp, let window = existing.window as? ClassicWindow, window.isShaded {
+                if existing === controller { springs.restart(with: id) } else { springs.add(id) }
+                window.setShaded(false)
+            }
             existing.window?.orderFrontRegardless()
+            if let parent { leave(parent) }
         } else if !opening.contains(id) {
             springs.add(id)
-            openFolder(folder, isSpring: true)
+            // The pop-up window stays until the new one is on its way, to keep the drag from what is behind.
+            openFolder(folder, isSpring: true, leaving: parent)
         }
+    }
+
+    /// Closes a pop-up window that a drag went through.
+    private func leave(_ controller: FolderWindowController) {
+        springs.remove(controller.folder.standardizedFileURL.path)
+        controller.closeToTab()
     }
 
     private func show(_ folder: URL, id: String, state: FolderViewState?, key: Task<FolderKey?, Never>, icon: CGRect?, isSpring: Bool) {
         var state = state ?? FolderViewState(frame: nextFrame())
-        state.frame = WindowGeometry.reachable(state.frame, titleHeight: look.skin.metrics.titleBarHeight, screens: NSScreen.screens.map(\.visibleFrame))
+        state.frame = reachable(state.frame)
         let item = toSelect.removeValue(forKey: id)
         if item != nil || isSpring { state.isShaded = false }
         state.popUp?.isOpen = true
@@ -395,6 +483,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Makes a window without showing it.
+    @discardableResult
     private func make(_ folder: URL, state: FolderViewState, key: Task<FolderKey?, Never>, takingOver window: ClassicWindow? = nil) -> FolderWindowController {
         let id = folder.standardizedFileURL.path
         let controller = FolderWindowController(folder: folder, state: state, look: look, preferences: preferences, commands: commands, loader: loader, takingOver: window)
@@ -406,19 +495,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // These stay in the window even if the setting has been turned off since.
         controller.onGoBack = { [weak self, weak controller] in if let controller, let back = controller.history.back { self?.openFolder(back, in: controller, .back) } }
         controller.onGoForward = { [weak self, weak controller] in if let controller, let next = controller.history.forward { self?.openFolder(next, in: controller, .forward) } }
-        controller.onSpring = { [weak self] in self?.spring($0) }
+        controller.onSpring = { [weak self, weak controller] in self?.spring($0, from: controller) }
         controller.onDragEnter = { [weak self] in self?.springs.entered(id) }
-        controller.onReceive = { [weak self] in self?.springs.dropped(on: id) }
+        controller.onReceive = { [weak self, weak controller] in
+            guard let self, let controller else { return }
+            // A pop-up window that opened for the drag has done its work.
+            if !controller.isPopUp { springs.dropped(on: id) } else if springs.open.contains(id) { leave(controller) }
+        }
         controller.onClose = { [weak self, weak controller] in
             guard let self else { return }
             springs.remove(id)
             windows[id] = nil
+            listWindows()
             if let frame = controller?.window?.frame, let icon = iconFrame(of: folder) { ZoomRects.run(icon: icon, window: frame, closing: true) {} }
         }
-        controller.onStateChange = { [store] new in
+        controller.onStateChange = { [weak self, store] new in
+            self?.listWindows()
             Task { if let key = await key.value { await store.set(new, for: key) } }
         }
         windows[id] = controller
+        listWindows()
         return controller
     }
 

@@ -229,8 +229,17 @@ public final class PlatinumSkin: Skin {
         if active { fill(CGRect(x: t.minX + 1, y: b.minY, width: 1, height: 1), face) }
     }
 
-    public func drawPopUpTitle(_ title: String, icon: NSImage?, in tab: CGRect, font: ResolvedFont, active: Bool) {
-        icon?.draw(in: CGRect(x: tab.minX + 7, y: tab.minY + 3, width: 16, height: 16), from: .zero, operation: .sourceOver, fraction: active ? 1 : 0.5, respectFlipped: true, hints: nil)
+    public func drawPopUpTitle(_ title: String, icon: NSImage?, in tab: CGRect, font: ResolvedFont, active: Bool, isTarget: Bool) {
+        if let icon, let context = NSGraphicsContext.current?.cgContext {
+            let place = CGRect(x: tab.minX + 7, y: tab.minY + 3, width: 16, height: 16)
+            context.beginTransparencyLayer(in: place, auxiliaryInfo: nil)
+            icon.draw(in: place, from: .zero, operation: .sourceOver, fraction: active ? 1 : 0.5, respectFlipped: true, hints: nil)
+            if isTarget {
+                NSColor(deviceWhite: 0, alpha: 0.5).setFill()
+                place.fill(using: .sourceAtop)
+            }
+            context.endTransparencyLayer()
+        }
         let x = tab.minX + (icon == nil ? 15 : 26)
         SkinText.drawLine(SkinText.attributed(title, font: font, color: active ? palette.text : palette.inactiveText),
                           in: CGRect(x: x, y: tab.minY, width: max(0, tab.maxX - 15 - x), height: tab.height), font: font)

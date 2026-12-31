@@ -382,6 +382,68 @@ extension WindowTests.FileCommandTests {
     }
 }
 
+/// macOS offers to fill part of the screen with a window, and resizes only those with its own flag.
+extension WindowTests.FileCommandTests {
+    private var tileLeft: Selector { NSSelectorFromString("_zoomLeft:") }
+    private func tileable() async throws -> ScriptedWindow {
+        let w = ScriptedWindow(frame: CGRect(x: 100, y: 300, width: 400, height: 300), content: NSView(), appearance: look)
+        w.orderFront(nil)
+        // macOS does nothing with one that has only just appeared.
+        try await Task.sleep(for: .milliseconds(300))
+        return w
+    }
+
+    @Test func draggingTheTitleLetsMacOSTileTheWindow() async throws {
+        let w = try await tileable(), screen = try #require(w.screen).visibleFrame
+        var isDown = true
+        w.isMouseDown = { isDown }
+        w.mouseLocation = { CGPoint(x: 150, y: 591) }
+        // Otherwise macOS would cover the corners of the boxes.
+        #expect(!w.styleMask.contains(.resizable))
+        w.followTitleDrag(from: CGPoint(x: 150, y: 591))
+        isDown = false
+        try #require(w.responds(to: tileLeft))
+        w.perform(tileLeft, with: nil)
+        try await wait("not resized") { w.frame.height > 0.9 * screen.height && abs(w.frame.width - screen.width / 2) < 20 }
+        try await wait("still has the flag") { !w.styleMask.contains(.resizable) }
+        #expect(w.frame.minX == screen.minX && w.frame.minY == screen.minY && w.frame.height == screen.height && w.contentArea.height > 0.8 * screen.height)
+        w.close()
+    }
+
+    @Test func commandsInTheWindowMenuCanTileTheWindow() async throws {
+        let w = try await tileable(), menu = try #require(NSApp.windowsMenu), sizes = NSMenu(), item = NSMenuItem(title: "Left", action: tileLeft, keyEquivalent: "")
+        let holder = NSMenuItem(title: "Move & Resize", action: nil, keyEquivalent: "")
+        item.target = w
+        sizes.autoenablesItems = false
+        sizes.addItem(item)
+        holder.submenu = sizes
+        menu.addItem(holder)
+        defer { menu.removeItem(holder) }
+        w.isMainForMenus = true
+        sizes.performActionForItem(at: 0)
+        try await wait("not resized") { w.frame.height > 500 }
+        try await wait("still has the flag") { !w.styleMask.contains(.resizable) }
+        w.close()
+    }
+
+    @Test func collapsedAndPopUpWindowsAreNotTiled() async throws {
+        let w = try await tileable()
+        w.setShaded(true)
+        w.allowTiling()
+        #expect(!w.styleMask.contains(.resizable))
+        w.setShaded(false)
+        w.allowTiling()
+        #expect(w.styleMask.contains(.resizable))
+        w.setShaded(true)
+        #expect(!w.styleMask.contains(.resizable))
+        w.setShaded(false)
+        w.allowTiling()
+        w.becomePopUp(PopUpPlace(tabX: 60, bottom: bottom, content: CGSize(width: 388, height: 270), isOpen: true))
+        #expect(!w.styleMask.contains(.resizable))
+        w.close()
+    }
+}
+
 private final class KeyWindow: ClassicWindow {
     var wasMadeKey = false
     override func makeKey() { wasMadeKey = true }

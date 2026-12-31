@@ -279,6 +279,18 @@ and 9, and shown in [popup-windows.png](reference/popup-windows.png):
   It should show the drag to the bottom, opening and closing, and files dragged over a tab.
 - To decide: how it shares the bottom of the screen with the Dock.
 
+### Later: a web page
+
+Asked for by Geoff, 2026-12-30, in case other people want to play with Finderp. A
+single page on GitHub Pages, with screenshots, a list of features, and so on.
+
+- Take screenshots of single windows showing sample folders, never Geoff's own files.
+- Include the credits from the README.
+- To settle with Geoff first: whether the repository becomes public, its licence, and
+  whether to offer a download. An app from a web page needs a Developer ID signature
+  and Apple's notarization to open without warnings. Otherwise people build it themselves.
+- Publish nothing until Geoff says so.
+
 ## Matching Mac OS 9
 
 Geoff runs Mac OS 9 in SheepShaver, and the Platinum skin is measured from it.

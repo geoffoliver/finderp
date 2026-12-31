@@ -14,6 +14,56 @@ extension WindowTests.FileCommandTests {
         return item
     }
 
+    // MARK: Copying pathnames
+
+    private func pathnameItem(_ c: FolderWindowController) -> (title: String, isEnabled: Bool) {
+        let item = NSMenuItem(title: "", action: #selector(Folder.copyPathname(_:)), keyEquivalent: "")
+        let isEnabled = c.validateMenuItem(item)
+        return (item.title, isEnabled)
+    }
+
+    @Test(arguments: [ViewMode.icons, .list]) func pathnamesAreCopiedAsText(mode: ViewMode) async throws {
+        let board = NSPasteboard(name: NSPasteboard.Name("FinderpTests-\(UUID())"))
+        defer { board.releaseGlobally() }
+        commands.pasteboard = board
+        let c = try await show(mode)
+        select("one.txt", in: c)
+        #expect(pathnameItem(c) == ("Copy “one.txt” as Pathname", true))
+        c.copyPathname(nil)
+        #expect(board.string(forType: .string) == file("one.txt").path && !board.hasFiles)
+        // A folder's has no slash at the end.
+        select("Alpha", "two.txt", in: c)
+        #expect(pathnameItem(c) == ("Copy 2 Items as Pathnames", true))
+        c.copyPathname(nil)
+        #expect(board.string(forType: .string) == file("Alpha").path + "\n" + file("two.txt").path)
+        // With nothing selected, it means the folder itself.
+        c.content.selectedURLs = []
+        #expect(pathnameItem(c) == ("Copy “Sample” as Pathname", true))
+        c.copyPathname(nil)
+        #expect(board.string(forType: .string) == folder.path)
+        c.content.beginRenaming(try #require(c.tree.root.items.first).url, typed: nil)
+        #expect(pathnameItem(c) == ("Copy as Pathname", false))
+        c.content.renamer.end(commit: false)
+        finish()
+    }
+
+    /// macOS swaps two neighbours in a menu that differ only by Option.
+    @Test func holdingOptionTurnsCopyIntoCopyAsPathname() async throws {
+        func check(_ items: [NSMenuItem], extra: NSEvent.ModifierFlags) throws {
+            let i = try #require(items.firstIndex { $0.title == "Copy" }), copy = items[i], other = items[i + 1]
+            #expect(other.action == #selector(Folder.copyPathname(_:)) && other.isAlternate && !copy.isAlternate)
+            #expect(copy.keyEquivalent == other.keyEquivalent)
+            #expect(copy.keyEquivalentModifierMask == extra && other.keyEquivalentModifierMask == extra.union(.option))
+        }
+        let edit = try #require(MainMenu.build().items.first { $0.title == "Edit" }?.submenu)
+        try check(edit.items, extra: .command)
+        #expect(edit.items.first { $0.isAlternate }?.keyEquivalent == "c")
+        let c = try await show(.icons)
+        select("one.txt", in: c)
+        try check(c.contextMenu(onItems: true).items, extra: [])
+        finish()
+    }
+
     // MARK: Labels
 
     @Test(arguments: [ViewMode.icons, .list]) func labelsAreSetShownAndUndone(mode: ViewMode) async throws {

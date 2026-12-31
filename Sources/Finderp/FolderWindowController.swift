@@ -418,6 +418,20 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     @objc func copy(_ sender: Any?) {
         if canCopy { commands.pasteboard.writeFiles(tree.items(at: content.selectedURLs).map(\.url)) } else { NSSound.beep() }
     }
+    /// As text, one to a line. With nothing selected, it is this folder's own.
+    @objc func copyPathname(_ sender: Any?) {
+        // Leaves out the "/private" that macOS puts before "/tmp".
+        let paths = infoURLs.map(\.standardizedFileURL.path)
+        guard !paths.isEmpty else { return NSSound.beep() }
+        commands.pasteboard.clearContents()
+        commands.pasteboard.setString(paths.joined(separator: "\n"), forType: .string)
+    }
+    private var copyPathnameTitle: String {
+        let items = usableItems
+        if items.count > 1 { return "Copy \(items.count) Items as Pathnames" }
+        guard !infoURLs.isEmpty else { return "Copy as Pathname" }
+        return "Copy “\(items.first.map(preferences.name) ?? title(of: folder))” as Pathname"
+    }
     @objc func paste(_ sender: Any?) { pasteFiles(.copy) }
     @objc func moveHere(_ sender: Any?) { pasteFiles(.move) }
     private func pasteFiles(_ action: DropRule.Action) {
@@ -477,6 +491,11 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             add("Quick Look", #selector(quickLook(_:)), to: menu)
             menu.addItem(.separator())
             add("Copy", #selector(copy(_:)), to: menu)
+            menu.items.last?.keyEquivalentModifierMask = []
+            // Takes the place of Copy while Option is held.
+            add(copyPathnameTitle, #selector(copyPathname(_:)), to: menu)
+            menu.items.last?.keyEquivalentModifierMask = .option
+            menu.items.last?.isAlternate = true
             if items.contains(where: { commands.trash.contains($0.url) }) { return menu }
             if items.count == 1 { add("Rename", #selector(renameSelection(_:)), to: menu) }
             add("Duplicate", #selector(duplicateSelection(_:)), to: menu)
@@ -609,6 +628,9 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         case #selector(newFolder(_:)): return canMakeFolder
         case #selector(emptyTrash(_:)): return commands.canEmptyTrash
         case #selector(copy(_:)): return canCopy
+        case #selector(copyPathname(_:)):
+            item.title = copyPathnameTitle
+            return !infoURLs.isEmpty
         case #selector(paste(_:)), #selector(moveHere(_:)): return canPaste
         case #selector(getInfo(_:)): return !infoURLs.isEmpty
         case #selector(quickLook(_:)): return canQuickLook

@@ -149,20 +149,54 @@ covered: a home folder (without Full Disk Access, macOS may ask for permission
 when measuring reaches protected folders), sorting by Size while sizes arrive, and a
 window on a real server, which should show "—".
 
+## Copy as Pathname
+
+Asked for by Geoff, built and tried on 2026-12-30, after 4d. Holding Option turns Copy into
+"Copy “Name” as Pathname" in the Edit menu and the menu for a right click (Option-Cmd-C).
+
+- It copies plain text, one path to a line. With nothing selected, it copies the folder's own.
+- macOS swaps the two items itself (`isAlternate`), which needs them side by side with the
+  same key and only Option between them.
+- The right-click menu for disks has no Copy, so it is only in the Edit menu for those.
+
 ## For 4g: the System 7 captures
 
-Geoff took six on 2026-12-30, from Infinite Mac in a browser. They are in `~/Downloads/macos7`,
+Geoff took seven and a recording on 2026-12-30, from Infinite Mac in a browser. They are in `~/Downloads/macos7`,
 outside the repository because they show Apple's artwork.
 
-- They are exact: every System 7 pixel is a clean block of two by two. The blocks start at
+- The system is Mac OS 7.6. In the first six, every System 7 pixel is a clean block of two by two. The blocks start at
   (0, 1) in some pictures, (1, 1) in others.
 - Colours are in the profile of Geoff's screen ("LG Ultra HD"). Convert them to sRGB first,
   and check that white, black and greys come out as expected.
 - They show: active and inactive windows, title bars, the strip with its double line, icon
   view, scroll bars active, inactive and with nothing to scroll, folders that are plain, open,
   selected, and selected in an inactive window, disk icons, and the Trash empty and full.
-- Still missing: a list view (headings, triangles, a selected row), and the close box, zoom
-  box and scroll arrows while pressed.
+- The seventh (8.44.36) shows a list: headings with the sorted one underlined, triangles both
+  ways, indented rows, sizes and kinds. Its rows are 16 pixels apart, each level is indented
+  24, and folders have a small plain icon. No darker column, no lines between rows.
+- The recording shows the zoom box pressed at 2.57 to 3.37 and 4.85 to 5.28 seconds, and the
+  close box at 6.90 to 7.35. Nothing happens after about 10 seconds.
+- Pressed, both boxes look the same: 11 pixels square, a black edge, lilac inside, and a black
+  star of eight rays with a clear centre. Counting from the edge at 0, the straight rays are at
+  5, from 1 to 3 and from 7 to 9. The slanted ones are two pixels each: (2, 2) and (3, 3), and
+  the same in the other corners.
+
+```
+###########
+#    #    #
+# #  #  # #
+#  # # #  #
+#         #
+####   ####
+#         #
+#  # # #  #
+# #  #  # #
+#    #    #
+###########
+```
+
+- Still missing: a scroll arrow while pressed, and a selected row in a list. If they never
+  come, darken the arrow as Platinum does, and select a name as in the icon view.
 - What differs from Platinum: no collapse box, the title bar has no icon, everything is flat
   white, and the scroll bar's box is one fixed size.
 
@@ -179,5 +213,5 @@ whether they are built into the app or read from a folder that anyone can add to
 
 ## Checking
 
-`scripts/test.sh` runs everything (421 tests, about 30 seconds). Plain `swift test` uses the
+`scripts/test.sh` runs everything (423 tests, about 30 seconds). Plain `swift test` uses the
 wrong toolchain and fails to build.

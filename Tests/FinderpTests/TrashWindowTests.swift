@@ -21,7 +21,7 @@ extension WindowTests.FileCommandTests {
         commands.confirm = { message, _, _ in Issue.record("asked: \(message)"); return false }
         return commands
     }
-    func titles(_ menu: NSMenu) -> [String] { menu.items.filter { !$0.isSeparatorItem }.map(\.title) }
+    func titles(_ menu: NSMenu) -> [String] { menu.items.filter { !$0.isSeparatorItem && !$0.isAlternate }.map(\.title) }
 
     // MARK: The window
 

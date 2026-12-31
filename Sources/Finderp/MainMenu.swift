@@ -51,10 +51,13 @@ enum MainMenu {
             item("Empty Trash…", #selector(AppDelegate.emptyTrash(_:)), "\u{8}", [.command, .shift]), .separator(),
             item("Eject", #selector(Folder.eject(_:)), "e"),
         ])
+        // Takes the place of Copy while Option is held.
+        let copyPathname = item("Copy as Pathname", #selector(Folder.copyPathname(_:)), "c", [.command, .option])
+        copyPathname.isAlternate = true
         // Cut is for text only. Move Here does the same for files, more safely.
         _ = menu("Edit", [
             item("Undo", #selector(ClassicWindow.undo(_:)), "z"), item("Redo", #selector(ClassicWindow.redo(_:)), "z", [.command, .shift]), .separator(),
-            item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"), item("Paste", #selector(NSText.paste(_:)), "v"),
+            item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"), copyPathname, item("Paste", #selector(NSText.paste(_:)), "v"),
             item("Move Here", #selector(Folder.moveHere(_:)), "v", [.command, .option]),
             item("Select All", #selector(NSResponder.selectAll(_:)), "a"),
         ])

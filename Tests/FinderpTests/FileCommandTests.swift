@@ -443,7 +443,7 @@ extension WindowTests { @MainActor @Suite(.serialized) final class FileCommandTe
         c.window?.contentView?.layoutSubtreeIfNeeded()
         let icon = try #require(c.iconFrame(for: folder.appendingPathComponent("one.txt"))), window = try #require(c.window)
         let point = view.convert(window.convertPoint(fromScreen: CGPoint(x: icon.midX, y: icon.midY)), from: nil)
-        func titles(_ menu: NSMenu?) -> [String] { menu?.items.filter { !$0.isSeparatorItem }.map(\.title) ?? [] }
+        func titles(_ menu: NSMenu?) -> [String] { menu?.items.filter { !$0.isSeparatorItem && !$0.isAlternate }.map(\.title) ?? [] }
 
         #expect(titles(try rightClick(point, in: view, c)) == ["Open", "Open With", "Get Info", "Quick Look", "Copy", "Rename", "Duplicate", "Make Alias", "Label", "Move to Trash"])
         #expect(selected(c) == ["one.txt"])

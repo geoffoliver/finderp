@@ -82,7 +82,7 @@ final class FileOperationRunner {
     /// Does `work` for each item. A failure is recorded and the rest continue.
     private func each(_ urls: [URL], _ work: (URL) throws -> Void) {
         progress.totalItems = urls.count
-        for url in urls {
+        for (index, url) in urls.enumerated() {
             progress.itemName = Self.name(of: url)
             report()
             do {
@@ -91,7 +91,14 @@ final class FileOperationRunner {
             } catch is Cancelled {
                 result.wasCancelled = true
                 return
-            } catch { fail(url, error) }
+            } catch {
+                fail(url, error)
+                if case .disconnected = result.failures.last?.error {
+                    // Each of the rest could wait minutes to find out the same.
+                    result.failures += urls[(index + 1)...].map { .init(url: $0, error: .disconnected(name: Self.name(of: $0))) }
+                    return
+                }
+            }
             progress.completedItems += 1
         }
         report(now: true)
@@ -105,7 +112,15 @@ final class FileOperationRunner {
         guard info.isDirectory else { return fail(folder, FileOperationError.notAFolder(name: Self.name(of: folder))) }
         let device = info.st_dev
         let sizes = measure(sources) { !moving || (try? FileTree.info($0).st_dev) != device }
-        copyEach(sources, sizes: sizes) { try transfer($0, into: folder, folderInfo: info, moving: moving) }
+        let real = folder.resolvingSymlinksInPath().path, disk = MountedDisks.current().disk(holding: real)
+        copyEach(sources, sizes: sizes) { source in
+            func isStillThere() -> Bool { MountedDisks.current().disk(holding: real) == disk }
+            // A lost disk can leave a folder behind, which is not where this should go.
+            guard isStillThere() else { throw FileOperationError.disconnected(name: Self.name(of: source)) }
+            do { try transfer(source, into: folder, folderInfo: info, moving: moving) } catch where !(error is Cancelled) && !isStillThere() {
+                throw FileOperationError.disconnected(name: Self.name(of: source))
+            }
+        }
     }
 
     private func duplicate(_ sources: [URL]) {
@@ -443,9 +458,10 @@ final class FileOperationRunner {
     private static func explain(_ error: any Error, _ url: URL) -> FileOperationError {
         if let error = error as? FileOperationError { return error }
         let system = error as? SystemError, cocoa = error as NSError
-        let code = system?.code ?? (cocoa.userInfo[NSUnderlyingErrorKey] as? NSError).flatMap { $0.domain == NSPOSIXErrorDomain ? Int32($0.code) : nil }
+        let code = LostConnection.posixCode(error)
         let culprit = system?.path.map { URL(fileURLWithPath: $0) } ?? url
         switch code {
+        case let code? where LostConnection.codes.contains(code): return .disconnected(name: name(of: url))
         case ENOENT: return .missing(name: name(of: culprit))
         case ENOSPC, EDQUOT: return .diskFull(name: name(of: url))
         case EPERM, EACCES:

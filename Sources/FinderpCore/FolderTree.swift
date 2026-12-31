@@ -155,6 +155,12 @@ public final class FolderTree {
         diskChanged(nil, under: "")
     }
 
+    /// Reads everything again because someone asked, without waiting for what is stuck.
+    public func retry() {
+        root.retry()
+        for node in open.values { if node.model?.isDisconnected == true { node.model?.retry() } else { wait(node) } }
+    }
+
     /// Reads these folders again if they are showing. Servers may not report
     /// even our own changes.
     public func refresh(_ folders: Set<String>) {
@@ -325,7 +331,7 @@ public final class FolderTree {
         node.contents = update(node.contents, with: model.items, in: model.url, prefix: node.key + "/", depth: node.depth + 1, isComplete: model.phase == .loaded)
         switch model.phase {
         case .loaded: node.setNote(nil)
-        case .failed(let message, _): node.setNote(.failed(message))
+        case .failed(let message, _), .disconnected(let message, _): node.setNote(.failed(message))
         // Trying again keeps the last failure in view until there is news.
         case .loading: if node.isSlow, node.noteNode == nil { node.setNote(.loading) }
         }

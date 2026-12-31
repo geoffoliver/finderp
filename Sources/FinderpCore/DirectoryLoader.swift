@@ -3,17 +3,28 @@ import Synchronization
 
 /// Reads a folder off the main thread, in batches, until finished or cancelled.
 ///
-/// Reads run on their own queue rather than Swift's shared thread pool, so a
-/// server that has stopped answering cannot hold up unrelated work.
+/// Each reading has a thread of its own. A server that has stopped answering
+/// can keep one for minutes, and shared threads would run out.
 public struct DirectoryLoader: Sendable {
     public typealias Reader = @Sendable (URL) throws -> FileItem
 
-    private static let queue = DispatchQueue(label: "finderp.directory-loader", qos: .userInitiated, attributes: .concurrent)
+    private static func detach(_ work: @escaping @Sendable () -> Void) {
+        let thread = Thread(block: work)
+        thread.name = "finderp.directory-loader"
+        thread.qualityOfService = .userInitiated
+        thread.start()
+    }
 
     var showHidden: Bool
     let batchSize: Int
     let read: Reader
     let trash: TrashPlace
+    /// How long a server may say nothing before its folders count as disconnected.
+    var patience = Duration.seconds(10)
+    /// How often a slow reading says that it is getting somewhere.
+    var heartbeat = Duration.seconds(1)
+    /// The system's list of disks, which never waits for a server.
+    var mounts: @Sendable () -> [MountedDisks.Mount] = MountedDisks.mounts
 
     public init(showHidden: Bool = false, batchSize: Int = 256, trash: TrashPlace = .system, read: @escaping Reader = { try FileItem(url: $0) }) {
         self.showHidden = showHidden
@@ -22,11 +33,12 @@ public struct DirectoryLoader: Sendable {
         self.read = read
     }
 
+    /// A batch can be empty, which only shows that the disk is still answering.
     public func load(_ folder: URL) -> AsyncThrowingStream<[FileItem], any Error> {
         AsyncThrowingStream { continuation in
             let cancelled = CancelFlag()
             continuation.onTermination = { _ in cancelled.set() }
-            Self.queue.async {
+            Self.detach {
                 do {
                     try enumerate(folder, cancelled: cancelled) { continuation.yield($0) }
                     continuation.finish()
@@ -46,7 +58,7 @@ public struct DirectoryLoader: Sendable {
     /// Free space on the disk holding `folder`.
     public static func availableBytes(at folder: URL) async -> Int64? {
         await withCheckedContinuation { done in
-            queue.async {
+            detach {
                 // A fresh URL avoids an earlier answer. Servers only give the second value.
                 let v = try? URL(fileURLWithPath: folder.path).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
                 let important = v?.volumeAvailableCapacityForImportantUsage ?? 0
@@ -58,7 +70,14 @@ public struct DirectoryLoader: Sendable {
     private func enumerate(_ folder: URL, cancelled: CancelFlag, yield: ([FileItem]) -> Void) throws {
         var batch: [FileItem] = []
         var seen: Set<String> = []
-        let isComputer = FolderPath.isComputer(folder), isTrash = trash.isTrash(folder)
+        var lastYield = ContinuousClock.now
+        func send() {
+            yield(batch)
+            batch = []
+            lastYield = .now
+        }
+        if FolderPath.isComputer(folder) { return try listDisks(cancelled: cancelled, yield: yield) }
+        let isRemote = MountedDisks.server(holding: folder.standardizedFileURL.path, in: mounts()) != nil, isTrash = trash.isTrash(folder)
         let extras = (isTrash ? trash.others() : Self.systemCounterparts(of: folder)).filter { FileManager.default.fileExists(atPath: $0.path) }
         for source in [folder] + extras {
             // Disks can have items of the same name in the Trash, and one that
@@ -77,7 +96,8 @@ public struct DirectoryLoader: Sendable {
 
             for case let url as URL in entries {
                 if cancelled.isSet { return }
-                guard !seen.contains(url.lastPathComponent), let item = try isComputer ? readDisk(url) : readItem(url) else { continue }
+                if ContinuousClock.now - lastYield > heartbeat { send() }
+                guard !seen.contains(url.lastPathComponent), let item = try readItem(url, isRemote: isRemote) else { continue }
                 if item.isHidden {
                     // The hidden link to Safari would take the place of the real one.
                     let isStandIn = item.isAlias && source == folder && extras.contains { FileManager.default.fileExists(atPath: $0.appending(path: url.lastPathComponent).path) }
@@ -85,11 +105,31 @@ public struct DirectoryLoader: Sendable {
                 }
                 seen.insert(url.lastPathComponent)
                 batch.append(item)
-                if batch.count == batchSize { yield(batch); batch = [] }
+                if batch.count == batchSize { send() }
             }
             if let error = failure.error, !isOptional { throw error }
         }
         if !batch.isEmpty { yield(batch) }
+    }
+
+    /// Servers are described from the system's list alone. Asking a lost one
+    /// anything, even whether it is a disk, would hold up all the others.
+    private func listDisks(cancelled: CancelFlag, yield: ([FileItem]) -> Void) throws {
+        let computer = FolderPath.computer.path
+        let servers = mounts().filter { !$0.isLocal && ($0.path as NSString).deletingLastPathComponent == computer }
+        var items = servers.filter(\.isShown).map { server in
+            let url = URL(fileURLWithPath: server.path, isDirectory: true)
+            return FileItem(url: url, name: url.lastPathComponent.replacingOccurrences(of: ":", with: "/"), kind: .folder, kindDescription: "Volume",
+                            isVolume: true, capacity: server.capacity)
+        }
+        // Reads only names. Listing by URL would look at each disk too.
+        for name in try FileManager.default.contentsOfDirectory(atPath: computer) {
+            if cancelled.isSet { return }
+            let path = computer + "/" + name
+            if servers.contains(where: { $0.path == path }) { continue }
+            if let item = try readDisk(URL(fileURLWithPath: path, isDirectory: true)), showHidden || !item.isHidden { items.append(item) }
+        }
+        yield(items)
     }
 
     /// The startup disk is listed among the others as a link to "/". Leaves out
@@ -99,15 +139,21 @@ public struct DirectoryLoader: Sendable {
         let disk = link == "/" ? URL(fileURLWithPath: "/", isDirectory: true) : url
         let values = try? disk.resourceValues(forKeys: [.isVolumeKey, .volumeIsBrowsableKey])
         guard values?.isVolume == true, values?.volumeIsBrowsable != false else { return nil }
-        return try readItem(disk)
+        return try readItem(disk, isRemote: false)
     }
 
     /// Returns nil for an item deleted while the folder was being read. An item
-    /// that exists but cannot be described is still listed, by name.
-    private func readItem(_ url: URL) throws -> FileItem? {
+    /// that exists but cannot be described is still listed, by name, unless
+    /// that is because the server went away.
+    private func readItem(_ url: URL, isRemote: Bool) throws -> FileItem? {
         do { return try read(url) } catch {
+            if isRemote, LostConnection.caused(error) { throw error }
             var info = stat()
-            if lstat(url.path, &info) != 0, errno == ENOENT { return nil }
+            if lstat(url.path, &info) != 0 {
+                let code = errno
+                if code == ENOENT { return nil }
+                if isRemote, LostConnection.codes.contains(code) { throw SystemError(code: code) }
+            }
             return FileItem(url: url, name: url.lastPathComponent, kind: .document, kindDescription: "Unknown",
                             isHidden: url.lastPathComponent.hasPrefix("."))
         }

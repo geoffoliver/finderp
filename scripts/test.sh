@@ -48,7 +48,7 @@ part() {
 }
 # Source files with many window tests. Every file not named here runs in
 # "rest", so a new one cannot be missed.
-windows="FileCommandTests FolderWindowTests TransferTests FileJobTests LookingTests TrashWindowTests EjectTests ServerWindowTests"
+windows="FileCommandTests FolderWindowTests TransferTests FileJobTests LookingTests TrashWindowTests EjectTests ServerWindowTests LostServerTests"
 # Making disk images holds up other tests in the same process.
 disks="FileOperationDiskTests DiskEjectorTests"
 skips="--skip FinderpCoreTests" core=""

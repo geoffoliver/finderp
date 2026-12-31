@@ -155,6 +155,8 @@ public enum FileOperationError: LocalizedError, Sendable, Equatable {
     case changed(name: String)
     case originalNotRemoved(name: String)
     case notPutBack(name: String, path: String)
+    /// The server it is on, or was going to, went away.
+    case disconnected(name: String)
     case other(name: String, reason: String)
 
     public var errorDescription: String? {
@@ -174,6 +176,7 @@ public enum FileOperationError: LocalizedError, Sendable, Equatable {
         case .changed(let name): "\(shown(name)) changed while it was being moved, so it was left where it was."
         case .originalNotRemoved(let name): "\(shown(name)) was copied, but the original could not be fully removed."
         case .notPutBack(let name, let path): "\(shown(name)) could not be put back. It is now at \(path)."
+        case .disconnected(let name): "\(shown(name)) was not finished, because the connection to the server or disk was lost."
         case .other(let name, let reason): "\(shown(name)): \(reason)"
         }
     }

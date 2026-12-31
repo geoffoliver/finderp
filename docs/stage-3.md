@@ -4,7 +4,7 @@ Expands Stage 3 of [plan.md](plan.md), which stays the authority on behaviour.
 Stage 3 is approved. Tests are written before the code they cover.
 
 **Status: 3a and 3b are built, tested and tried by Geoff (2026-12-30).
-3c is next, and not started.**
+3c is built and tested with pretend servers. It has not met a real one yet.**
 
 ## Pieces
 
@@ -71,19 +71,42 @@ password, and an address of a folder inside a share.
 Asked for by Geoff, 2026-12-30. In Settings, "New windows show" offers the computer,
 under the Mac's own name.
 
-## 3c: slow and lost connections (not started)
+## 3c: slow and lost connections
 
-- `DirectoryLoader.readDisk` asks every disk about itself, so one lost server holds
-  up the whole computer window. Servers should be described from `getfsstat` with
-  `MNT_NOWAIT` (see `MountedDisks`), which never waits.
-- `FolderModel` reads once at a time, and a stuck read cannot be cancelled. Retry
-  has to abandon it rather than wait for it.
-- Decide what happens to windows when macOS drops a server by itself. 3a closes them
-  for any disk that goes, and the plan wants a disconnected state with Retry.
-- Copying to a server that refuses extended attributes may fail (from Stage 2).
-- Done when pulling the network during a copy leaves the source intact, shows a
-  clear error, and the rest of the app stays responsive.
-- Needs Geoff: a Windows or Samba share to test with, then a Mac.
+- A folder on a server that says nothing for 10 seconds (`DirectoryLoader.patience`)
+  is `.disconnected`: its window says so, with Try Again. The reading carries on, so
+  the folder comes back by itself if the server does. Local disks have no limit.
+- `FolderModel` keeps the items it knew, so the selection and expanded folders
+  survive. Commands on them are off while they are out of sight.
+- `reload` never starts a second reading. `retry` (Try Again and Refresh) abandons a
+  stuck one. Each reading has its own thread, because a stuck one can keep it for minutes.
+- If macOS drops a server, its windows stay, disconnected, and Try Again connects
+  again through macOS (`FolderModel.reconnect`). Quiet refreshing never connects. If
+  the share comes back in any other way, its windows follow.
+- Windows still close when a disk is ejected in Finderp, or a local disk goes. A server
+  ejected in Apple's Finder counts as lost, because macOS does not say which it was.
+- A folder left behind where a server was mounted is never shown as empty, and never
+  copied into.
+- The computer window describes servers from `getfsstat` alone, so a lost one cannot
+  hold it up. Servers have no date there.
+- When a connection is lost during an operation, the remaining items fail at once
+  instead of each waiting, and originals stay. A partial copy (`.finderp-<id>`) can be
+  left on the server, because it cannot be reached to remove it.
+- Quitting waits 10 seconds for an operation that will not stop, then asks.
+
+## To try by hand (3c)
+
+Needs a Windows or Samba share, then a Mac.
+
+- Turn off Wi-Fi, or pull the cable, with a server window open: in both views, and
+  with the server expanded in the computer window. Other windows must stay usable.
+- Do the same during a large copy to the server, and a large move from it. Check
+  the originals, the message, Stop, and quitting.
+- Then bring the network back, with and without Try Again.
+- Copy a file with a label to each kind of server. Some refuse extended attributes,
+  and such copies may fail (from Stage 2). No disk here refuses them, so nothing has
+  been changed for this.
+- See which error a lost server gives. `LostConnection.codes` lists the known ones.
 
 ## Tried by hand (3a)
 
@@ -94,10 +117,12 @@ with an open document; and the free space in the strip.
 
 ## Checking
 
-`scripts/test.sh` runs everything (341 tests, about 30 seconds, mostly macOS
+`scripts/test.sh` runs everything (362 tests, about 30 seconds, mostly macOS
 detaching disk images). Tests that make disk images run in processes of their own,
 because they hold up others. That is the `disks` list, or `windows` for `EjectTests`.
-Neighbour detection was also checked on a real image with an HFS+ and an APFS volume.
+`SlowServerTests` and `LostServerTests` use pretend servers. Pulling the network during
+a copy is stood in for by a disk image detached by force. Six rules of 3c were broken on
+purpose in scratch copies, and a test caught each one. Neighbour detection was also checked on a real image with an HFS+ and an APFS volume.
 
 ## Asked by Geoff: sounds from Xounds (2026-12-30)
 

@@ -48,6 +48,8 @@ final class FileCommands {
     private var isEmptying = false
     /// Paths of disks being ejected.
     private var ejecting: Set<String> = []
+    /// Paths of disks that went because someone ejected them here.
+    private var ejected: Set<String> = []
     private var jobs: [FileJob] = []
     private var undoable: [UndoRecord] = []
     private var redoable: [UndoRecord] = []
@@ -67,6 +69,14 @@ final class FileCommands {
     /// Waits until nothing is running, so that quitting cannot interrupt a change.
     func finish() async {
         if isRunning { await withCheckedContinuation { finishing.append($0) } }
+    }
+
+    /// The same, but a lost server may never let go, so after a while this asks.
+    /// Returns whether to quit.
+    func finish(patience: Duration) async -> Bool {
+        if await first(within: patience, { await self.finish(); return true }) == true { return true }
+        guard isRunning else { return true }
+        return confirm("Finderp is waiting for a disk or server that is not answering.", "If you quit now, an unfinished copy may be left there. Originals are not removed until their copies are complete.", "Quit Anyway")
     }
 
     /// Asks before stopping anything that could take long. If this returns
@@ -168,6 +178,10 @@ final class FileCommands {
 
     // MARK: Ejecting
 
+    /// Whether a disk that is gone was ejected here, and not lost.
+    func wasEjected(_ disk: URL) -> Bool { ejected.contains(disk.standardizedFileURL.path) }
+    func diskAppeared(_ disk: URL) { ejected.remove(disk.standardizedFileURL.path) }
+
     /// Ejects each disk, after asking if others would go with it.
     func eject(_ disks: [URL]) async {
         var gone: Set<String> = []
@@ -186,10 +200,14 @@ final class FileCommands {
                 let names = ListFormatter.localizedString(byJoining: unexpected.map { "“\($0.displayName)”" })
                 guard confirm("Ejecting \(name) also ejects \(names).", "They are parts of the same disk.", "Eject All") else { continue }
             }
+            // Before it goes, because macOS says so while this is still waiting.
+            let going = Set(([disk] + others).map(\.standardizedFileURL.path))
+            ejected.formUnion(going)
             do {
                 try await ejector.eject(disk)
                 gone.formUnion(others.map(\.standardizedFileURL.path))
             } catch {
+                ejected.subtract(going)
                 switch error as? EjectError {
                 case .inUse(let app?): tell("\(name) is in use, so it was not ejected.", "“\(app)” is using it. Quit it or close its files, then try again.")
                 case .inUse(nil): tell("\(name) is in use, so it was not ejected.", "Close any files that are open on it, then try again.")

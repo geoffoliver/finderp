@@ -39,7 +39,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     private var classicWindow: ClassicWindow? { window as? ClassicWindow }
 
-    init(folder: URL, state: FolderViewState, look: SkinAppearance, preferences: Preferences, commands: FileCommands = .shared) {
+    init(folder: URL, state: FolderViewState, look: SkinAppearance, preferences: Preferences, commands: FileCommands = .shared, loader: DirectoryLoader? = nil) {
         self.folder = folder
         drop = DropHandler(folder: folder, trash: commands.trash)
         self.commands = commands
@@ -48,7 +48,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         viewMode = state.viewMode
         columnWidths = state.columnWidths
         savedExpansion = state.expandedFolders ?? []
-        let loader = DirectoryLoader(trash: commands.trash)
+        let loader = loader ?? DirectoryLoader(trash: commands.trash)
         tree = FolderTree(root: FolderModel(url: folder, sortOrder: state.sort, loader: loader), expanded: savedExpansion, loader: loader)
         tree.showsExpanded = state.viewMode == .list
         content = Self.makeContent(state.viewMode, look: look, preferences: preferences, sort: state.sort, widths: state.columnWidths)
@@ -71,7 +71,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             stateChanged()
         }
         window.undoHandler = self
-        container.onRetry = { [weak self] in self?.tree.reload() }
+        container.onRetry = { [weak self] in self?.tree.retry() }
         drop.canReceive = { [weak self] in self?.canReceive ?? false }
         drop.onTarget = { [weak self] folder, item in
             self?.content.dropTarget = item?.url
@@ -164,6 +164,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     private func modelChanged() {
         let selection = content.selectedURLs
+        if isDisconnected { content.renamer.end(commit: false) }
         content.show(tree)
         showAwaited(selectionBefore: selection)
         selectionChanged()
@@ -172,8 +173,11 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         switch model.phase {
         case .loading where model.items.isEmpty: container.status = .loading
         case .failed(let message, let isPermission): container.status = .failed(message, isPermission: isPermission)
+        case .disconnected(let message, let isTrying): container.status = .disconnected(message, isTrying: isTrying)
         default: container.status = .items(tree.visibleNodes.count { $0.item != nil })
         }
+        // Hiding the contents takes the keyboard from them.
+        if let window, !content.view.isHidden, window.firstResponder === window { window.makeFirstResponder(content.focusView) }
     }
 
     private func selectionChanged() {
@@ -286,16 +290,22 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Changing files
 
     private var isShaded: Bool { classicWindow?.isShaded ?? false }
+    private var isDisconnected: Bool { if case .disconnected = model.phase { true } else { false } }
+    /// Nothing may happen to items that cannot be seen.
+    private var isOutOfSight: Bool { isShaded || isDisconnected }
+    func isOnServer(_ disk: URL) -> Bool { model.serverPath.map { URL(fileURLWithPath: $0).standardizedFileURL.path == disk.standardizedFileURL.path } ?? false }
+    /// Lets Try Again connect to a server that is gone.
+    func connect(with connector: ServerConnector) { model.reconnect = connector.connect }
 
     /// The selected items, or none if they cannot be changed just now.
     private var changeable: [URL] {
         let items = tree.items(at: content.selectedURLs)
-        return isShaded || content.renamer.url != nil || items.contains { $0.isVolume || commands.trash.contains($0.url) } ? [] : items.map(\.url)
+        return isOutOfSight || content.renamer.url != nil || items.contains { $0.isVolume || commands.trash.contains($0.url) } ? [] : items.map(\.url)
     }
 
     private var canReceive: Bool { !isShaded && !FolderPath.isComputer(folder) && model.phase == .loaded }
     private var canMakeFolder: Bool { canReceive && !isInTrash && content.renamer.url == nil }
-    private var canCopy: Bool { !isShaded && content.renamer.url == nil && !content.selectedURLs.isEmpty }
+    private var canCopy: Bool { !isOutOfSight && content.renamer.url == nil && !content.selectedURLs.isEmpty }
     private var canPaste: Bool { canMakeFolder && commands.pasteboard.hasFiles }
 
     /// Runs an operation and selects what it made, unless something else has
@@ -426,7 +436,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Looking at items
 
     /// The selected items, or none if commands are off just now.
-    var usableItems: [FileItem] { isShaded || content.renamer.url != nil ? [] : tree.items(at: content.selectedURLs) }
+    var usableItems: [FileItem] { isOutOfSight || content.renamer.url != nil ? [] : tree.items(at: content.selectedURLs) }
 
     @objc func openWithApp(_ sender: NSMenuItem) { if let app = sender.representedObject as? URL { openUsable(with: app) } }
     @objc func openWithOther(_ sender: Any?) { openUsable(with: nil) }
@@ -437,7 +447,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     /// The selected items, or else this folder.
     private var infoURLs: [URL] {
-        if isShaded || content.renamer.url != nil { return [] }
+        if isOutOfSight || content.renamer.url != nil { return [] }
         let items = usableItems
         return !items.isEmpty ? items.map(\.url) : FolderPath.isComputer(folder) ? [] : [folder]
     }
@@ -513,20 +523,20 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Menu commands
 
     @objc func openSelection(_ sender: Any?) {
-        onOpen?(tree.items(at: content.selectedURLs))
+        if !isDisconnected { onOpen?(tree.items(at: content.selectedURLs)) }
     }
     @objc func openEnclosingFolder(_ sender: Any?) { if let url = FolderPath.enclosing(folder) { onOpenFolder?(url) } }
     @objc private func openFromPath(_ sender: NSMenuItem) { if let url = sender.representedObject as? URL { onOpenFolder?(url) } }
     @objc func viewAsIcons(_ sender: Any?) { setViewMode(.icons) }
     @objc func viewAsList(_ sender: Any?) { setViewMode(.list) }
-    @objc func refresh(_ sender: Any?) { tree.reload() }
+    @objc func refresh(_ sender: Any?) { tree.retry() }
     @objc func sortBy(_ sender: NSMenuItem) {
         if let key = (sender.representedObject as? String).flatMap(SortKey.init) { setSort(FolderSort(key: key)) }
     }
 
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(openSelection(_:)): return !content.selectedURLs.isEmpty
+        case #selector(openSelection(_:)): return !isDisconnected && !content.selectedURLs.isEmpty
         case #selector(newFolder(_:)): return canMakeFolder
         case #selector(emptyTrash(_:)): return commands.canEmptyTrash
         case #selector(copy(_:)): return canCopy
@@ -620,6 +630,7 @@ final class FolderContainerView: NSView, ActivityDependent {
     enum Status: Equatable {
         case loading, items(Int)
         case failed(String, isPermission: Bool)
+        case disconnected(String, isTrying: Bool)
     }
 
     var onRetry: (() -> Void)?
@@ -646,19 +657,21 @@ final class FolderContainerView: NSView, ActivityDependent {
     private let outline: DropOutlineView
     private let message = NSStackView()
     private let messageText = NSTextField(wrappingLabelWithString: "")
+    let retryButton = NSButton(title: "Try Again", target: nil, action: nil)
     private let settingsButton = NSButton(title: "Open Privacy Settings…", target: nil, action: nil)
 
     init(look: SkinAppearance) {
         self.look = look
         outline = DropOutlineView(look: look)
         super.init(frame: .zero)
-        let retry = NSButton(title: "Try Again", target: self, action: #selector(retry))
+        retryButton.target = self
+        retryButton.action = #selector(retry)
         settingsButton.target = self
         settingsButton.action = #selector(openPrivacySettings)
         messageText.alignment = .center
         message.orientation = .vertical
         message.spacing = 12
-        for view in [messageText, retry, settingsButton] { message.addArrangedSubview(view) }
+        for view in [messageText, retryButton, settingsButton] { message.addArrangedSubview(view) }
         message.isHidden = true
         addSubview(message)
         outline.isHidden = true
@@ -696,6 +709,7 @@ final class FolderContainerView: NSView, ActivityDependent {
         case .loading: "Loading…"
         case .items(let count): count == 1 ? "1 item" : "\(count.formatted()) items"
         case .failed: "Not available"
+        case .disconnected: "Disconnected"
         }
         if case .items = status, let diskNote {
             text = diskNote
@@ -708,7 +722,14 @@ final class FolderContainerView: NSView, ActivityDependent {
     }
 
     private func statusChanged() {
-        if case .failed(let text, let isPermission) = status {
+        let problem: (text: String, isPermission: Bool, isTrying: Bool)? = switch status {
+        case .failed(let text, let isPermission): (text, isPermission, false)
+        case .disconnected(let text, let isTrying): (text, false, isTrying)
+        case .loading, .items: nil
+        }
+        if let (text, isPermission, isTrying) = problem {
+            retryButton.title = isTrying ? "Trying…" : "Try Again"
+            retryButton.isEnabled = !isTrying
             messageText.stringValue = isPermission
                 ? text + "\n\nTo open protected folders, turn on Full Disk Access for Finderp in System Settings." : text
             settingsButton.isHidden = !isPermission

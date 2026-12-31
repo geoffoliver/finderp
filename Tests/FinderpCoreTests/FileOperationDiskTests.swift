@@ -4,7 +4,7 @@ import Testing
 @testable import FinderpCore
 
 /// A small disk image, kept and mounted inside a test's own folder.
-final class TemporaryDisk {
+final class TemporaryDisk: Sendable {
     let url: URL
     private let folder: TemporaryFolder
 
@@ -15,7 +15,9 @@ final class TemporaryDisk {
         try Self.hdiutil("create", "-size", "\(megabytes)m", "-fs", "HFS+", "-volname", "FinderpTest", image)
         try Self.hdiutil("attach", image, "-nobrowse", "-mountpoint", url.path)
     }
-    deinit { try? Self.hdiutil("detach", url.path, "-force") }
+    deinit { try? vanish() }
+    /// Goes without warning, as a pulled cable or a lost server does.
+    func vanish() throws { try Self.hdiutil("detach", url.path, "-force") }
 
     private static func hdiutil(_ arguments: String...) throws {
         let process = Process()
@@ -71,6 +73,24 @@ final class TemporaryDisk {
         #expect(result.wasCancelled)
         #expect(result.failures.isEmpty)
         #expect(try b.list("from/folder").count == 4)
+        #expect(try visible(disk.url).isEmpty)
+    }
+
+    /// The nearest thing here to pulling the network during a copy.
+    @Test(arguments: [false, true]) func aDiskThatVanishesLeavesTheOriginal(move: Bool) async throws {
+        let b = try Bench(), disk = try TemporaryDisk(megabytes: 60), text = String(repeating: "x", count: 40_000_000)
+        try b.write("big", text); try b.write("next", "next")
+        let queue = FileOperationQueue(trash: .system, progressInterval: .zero), isGone = Mutex(false)
+        let sources = [b.url("big"), b.url("next")]
+        // Progress is reported by the thread that copies, so the copy waits for this.
+        let result = await queue.run(move ? .move(sources, into: disk.url) : .copy(sources, into: disk.url), onProgress: { p in
+            guard p.completedBytes > 0, p.completedBytes < 30_000_000, !isGone.withLock({ $0 }) else { return }
+            isGone.withLock { $0 = true }
+            do { try disk.vanish() } catch { Issue.record(error) }
+        })
+        #expect(isGone.withLock { $0 })
+        #expect(result.failures.first?.url.lastPathComponent == "big" && result.failures.count == 2 && result.created.isEmpty)
+        #expect(b.read("big") == text && b.read("next") == "next")
         #expect(try visible(disk.url).isEmpty)
     }
 

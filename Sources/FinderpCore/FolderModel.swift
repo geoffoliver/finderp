@@ -6,6 +6,8 @@ public final class FolderModel {
     public enum Phase: Equatable, Sendable {
         case loading, loaded
         case failed(message: String, isPermission: Bool)
+        /// The server is not answering, or is gone. `items` are what was last known.
+        case disconnected(message: String, isTrying: Bool)
     }
 
     public let url: URL
@@ -22,6 +24,13 @@ public final class FolderModel {
     var onIdle: (() -> Void)?
     private(set) var isStarted = false
     var isRemote: Bool { !isLocal }
+    /// The server this was on when it was opened. It may be gone since.
+    let server: MountedDisks.Mount?
+    /// Where the server is mounted, or nil for a local disk.
+    public var serverPath: String? { server?.path }
+    /// Connects to a server again, and returns where. Only `retry` uses it.
+    public var reconnect: (@Sendable (URL) async throws -> [URL])?
+    var isDisconnected: Bool { if case .disconnected = phase { true } else { false } }
     public var sortOrder: FolderSort {
         didSet { if sortOrder != oldValue { items = sortOrder.sorted(items); onChange?() } }
     }
@@ -31,12 +40,18 @@ public final class FolderModel {
     private var task: Task<Void, Never>?
     private var needsAnotherLoad = false
     private var watcher: FolderWatcher?
-    private var isLocal = true
+    private var isLocal: Bool
+    private var watchdog: Task<Void, Never>?
+    private var lastNews = ContinuousClock.now
+    /// Whether `items` are the whole folder, as it once was.
+    private var hasLoaded = false
 
     public init(url: URL, sortOrder: FolderSort = FolderSort(), loader: DirectoryLoader = DirectoryLoader()) {
         self.url = url
         self.sortOrder = sortOrder
         self.loader = loader
+        server = MountedDisks.server(holding: url.standardizedFileURL.path, in: loader.mounts())
+        isLocal = server == nil
     }
 
     /// Loads the folder and keeps it up to date until `stop`. Leave out
@@ -46,7 +61,7 @@ public final class FolderModel {
         isStarted = true
         defer { reload() }
         guard watching else { return }
-        let watcher = FolderWatcher(folder: url) { [weak self] changed in Task { @MainActor in self?.diskChanged(changed) } }
+        let watcher = FolderWatcher(folder: url, isServer: server != nil) { [weak self] changed in Task { @MainActor in self?.diskChanged(changed) } }
         self.watcher = watcher
         watcher.start { [weak self] isLocal in
             Task { @MainActor in
@@ -67,8 +82,14 @@ public final class FolderModel {
         watcher?.stop()
         watcher = nil
         isStarted = false
+        endReading()
+    }
+
+    private func endReading() {
         task?.cancel()
         task = nil
+        watchdog?.cancel()
+        watchdog = nil
         needsAnotherLoad = false
     }
 
@@ -79,14 +100,52 @@ public final class FolderModel {
 
     public func reload() {
         // One read at a time. A slow server would otherwise collect a queue.
-        guard task == nil else { needsAnotherLoad = true; return }
+        guard task == nil else {
+            needsAnotherLoad = true
+            // A stuck reading may never end, and must not keep others waiting.
+            if isDisconnected { onIdle?() }
+            return
+        }
         if case .failed = phase { phase = .loading; onChange?() }
-        task = Task { [weak self, loader, url] in
+        read()
+    }
+
+    /// Reads again because someone asked. Gives up on a reading that is stuck,
+    /// and connects again if the server is gone.
+    public func retry() {
+        guard case .disconnected(let message, false) = phase else { return reload() }
+        endReading()
+        phase = .disconnected(message: message, isTrying: true)
+        onChange?()
+        read(connecting: reconnect)
+    }
+
+    private func read(connecting reconnect: (@Sendable (URL) async throws -> [URL])? = nil) {
+        task = Task { [weak self, loader, url, server] in
+            if let server, !Self.isMounted(server, loader) {
+                var message = "“\(Self.name(server.path))” is no longer connected."
+                if let reconnect, let address = server.address {
+                    do {
+                        let places = try await reconnect(address).map(\.standardizedFileURL.path)
+                        if let other = places.first, !places.contains(where: server.holds) {
+                            message = "“\(Self.name(server.path))” is connected again as “\(Self.name(other))”. Open it from the computer’s window."
+                        }
+                    } catch is CancellationError {} catch { message = error.localizedDescription }
+                }
+                if Task.isCancelled { return }
+                guard Self.isMounted(server, loader) else {
+                    self?.finish(nil, phase: .disconnected(message: message, isTrying: false))
+                    return
+                }
+            }
+            self?.watch()
             var gathered: [FileItem] = []
             var lastShown = ContinuousClock.now
             do {
                 for try await batch in loader.load(url) {
+                    if Task.isCancelled { return }
                     gathered += batch
+                    self?.heard()
                     // Only a first load shows partial results. A refresh waits.
                     if self?.phase == .loading, ContinuousClock.now - lastShown > .milliseconds(250) {
                         self?.show(gathered)
@@ -94,20 +153,58 @@ public final class FolderModel {
                     }
                 }
                 if Task.isCancelled { return }
+                // Where a server was, macOS can leave an empty folder.
+                if let server, !Self.isMounted(server, loader) { throw SystemError(code: ENOTCONN) }
                 self?.finish(gathered, phase: .loaded)
             } catch {
                 if Task.isCancelled { return }
-                self?.finish([], phase: Self.failure(error, folder: url, isTrash: loader.trash.isTrash(url)))
+                if let server, !Self.isMounted(server, loader) {
+                    self?.finish(nil, phase: .disconnected(message: "“\(Self.name(server.path))” is no longer connected.", isTrying: false))
+                } else if let server, LostConnection.caused(error) {
+                    self?.finish(nil, phase: .disconnected(message: Self.silence(server), isTrying: false))
+                } else { self?.finish([], phase: Self.failure(error, folder: url, isTrash: loader.trash.isTrash(url))) }
             }
         }
     }
 
+    // MARK: Servers that stop answering
+
+    private static func isMounted(_ server: MountedDisks.Mount, _ loader: DirectoryLoader) -> Bool { loader.mounts().contains { $0.path == server.path } }
+    private static func name(_ path: String) -> String { (path as NSString).lastPathComponent.replacingOccurrences(of: ":", with: "/") }
+    private static func silence(_ server: MountedDisks.Mount) -> String { "“\(name(server.path))” is not answering. The server may be off, or the network may be down." }
+
+    /// Says so if a server is silent for too long. The reading carries on, so
+    /// the folder comes back by itself if the server does.
+    private func watch() {
+        guard let server else { return }
+        lastNews = .now
+        watchdog?.cancel()
+        watchdog = Task { [weak self, patience = loader.patience] in
+            while let since = self?.lastNews, ContinuousClock.now - since < patience {
+                try? await Task.sleep(for: patience - (ContinuousClock.now - since))
+                if Task.isCancelled { return }
+            }
+            guard let self, task != nil else { return }
+            watchdog = nil
+            phase = .disconnected(message: Self.silence(server), isTrying: false)
+            onChange?()
+            onIdle?()
+        }
+    }
+
+    /// Something arrived.
+    private func heard() {
+        lastNews = .now
+        guard isDisconnected, let server, Self.isMounted(server, loader) else { return }
+        phase = hasLoaded ? .loaded : .loading
+        onChange?()
+        watch()
+    }
+
     /// Starts again if a reading is under way, since it may be older than a change just made.
     func restartReading() {
-        guard let task else { return }
-        task.cancel()
-        self.task = nil
-        needsAnotherLoad = false
+        guard task != nil else { return }
+        endReading()
         reload()
     }
 
@@ -118,8 +215,12 @@ public final class FolderModel {
         onChange?()
     }
 
-    private func finish(_ new: [FileItem], phase newPhase: Phase) {
-        let sorted = sortOrder.sorted(new)
+    /// Nil keeps the items there are.
+    private func finish(_ new: [FileItem]?, phase newPhase: Phase) {
+        let sorted = new.map(sortOrder.sorted) ?? items
+        if new != nil { hasLoaded = newPhase == .loaded }
+        watchdog?.cancel()
+        watchdog = nil
         let changed = sorted != items || newPhase != phase
         items = sorted
         phase = newPhase
@@ -142,12 +243,12 @@ public final class FolderModel {
     private static func failure(_ error: any Error, folder: URL, isTrash: Bool) -> Phase {
         let e = error as NSError
         let name = isTrash ? "Trash" : "folder “\(folder.lastPathComponent.replacingOccurrences(of: ":", with: "/"))”"
-        let posix = (e.userInfo[NSUnderlyingErrorKey] as? NSError)?.code
-        if e.domain == NSCocoaErrorDomain && [NSFileReadNoSuchFileError, NSFileNoSuchFileError].contains(e.code) || posix == Int(ENOENT) {
+        let posix = LostConnection.posixCode(error)
+        if e.domain == NSCocoaErrorDomain && [NSFileReadNoSuchFileError, NSFileNoSuchFileError].contains(e.code) || posix == ENOENT {
             return .failed(message: "The \(name) can’t be found. It may have been moved, renamed or deleted.", isPermission: false)
         }
         let denied = e.domain == NSCocoaErrorDomain && e.code == NSFileReadNoPermissionError
-            || posix == Int(EPERM) || posix == Int(EACCES)
+            || posix == EPERM || posix == EACCES
         return .failed(message: denied ? "You don’t have permission to open the \(name)." : e.localizedDescription, isPermission: denied)
     }
 }

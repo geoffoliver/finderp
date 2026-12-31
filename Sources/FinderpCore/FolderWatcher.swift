@@ -11,14 +11,17 @@ final class FolderWatcher: @unchecked Sendable {
     private let queue = DispatchQueue(label: "finderp.folder-watcher", qos: .utility)
     private let folder: URL
     private let pollInterval: TimeInterval
+    private let isServer: Bool
     private let onChange: @Sendable (Set<String>?) -> Void
     private var stream: FSEventStreamRef?
     private var timer: (any DispatchSourceTimer)?
     private var stopped = false
     private var watchedPath = ""
 
-    init(folder: URL, pollInterval: TimeInterval = 30, onChange: @escaping @Sendable (Set<String>?) -> Void) {
+    /// Say if the folder is known to be on a server, so that nobody has to ask it.
+    init(folder: URL, isServer: Bool = false, pollInterval: TimeInterval = 30, onChange: @escaping @Sendable (Set<String>?) -> Void) {
         self.folder = folder
+        self.isServer = isServer
         self.pollInterval = pollInterval
         self.onChange = onChange
     }
@@ -26,6 +29,11 @@ final class FolderWatcher: @unchecked Sendable {
     /// `ready` says whether the folder is on a local disk.
     func start(ready: @escaping @Sendable (_ isLocal: Bool) -> Void) {
         queue.async { [self] in
+            if isServer {
+                guard !stopped else { return }
+                startTimer()
+                return ready(false)
+            }
             // Both of these may wait for a server, which is why they are here.
             let isLocal = (try? folder.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) ?? true
             let path = Self.realPath(folder.path)

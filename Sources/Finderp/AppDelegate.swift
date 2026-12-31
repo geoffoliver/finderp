@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let commands: FileCommands
     private let connector: ServerConnector
     private let browser: ServerBrowser
+    /// Tests give one that knows of pretend servers.
+    private let loader: DirectoryLoader?
     /// By path.
     private(set) var windows: [String: FolderWindowController] = [:]
     private var opening: Set<String> = []
@@ -26,18 +28,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     init(store: WindowStateStore = WindowStateStore(file: WindowStateStore.defaultFile), commands: FileCommands = .shared,
-         look: SkinAppearance = .shared, preferences: Preferences = .shared, connector: ServerConnector = .none, browser: ServerBrowser = .none) {
+         look: SkinAppearance = .shared, preferences: Preferences = .shared, connector: ServerConnector = .none, browser: ServerBrowser = .none,
+         loader: DirectoryLoader? = nil) {
         self.store = store
         self.commands = commands
         self.look = look
         self.preferences = preferences
         self.connector = connector
         self.browser = browser
+        self.loader = loader
         progress = ProgressWindowController(commands: commands)
         super.init()
         springs.close = { [weak self] in self?.windows[$0]?.window?.close() }
         NotificationCenter.default.addObserver(self, selector: #selector(filesChanged(_:)), name: .filesDidChange, object: commands)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(diskGone(_:)), name: NSWorkspace.didUnmountNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(diskCame(_:)), name: NSWorkspace.didMountNotification, object: nil)
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) { NSApp.mainMenu = MainMenu.build() }
@@ -62,9 +67,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             // A name just typed starts its operation a moment from now.
             await Task.yield()
-            await commands.finish()
+            let quits = await commands.finish(patience: .seconds(10))
             await store.flush()
-            NSApp.reply(toApplicationShouldTerminate: true)
+            NSApp.reply(toApplicationShouldTerminate: quits)
         }
         return .terminateLater
     }
@@ -128,10 +133,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Closes the windows of a disk that was ejected or taken away.
+    private static func disk(_ notification: Notification) -> URL? { (notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL)?.standardizedFileURL }
+
+    /// Windows on a server that came back show it again.
+    @objc private func diskCame(_ notification: Notification) {
+        guard let disk = Self.disk(notification) else { return }
+        commands.diskAppeared(disk)
+        for controller in windows.values where controller.isOnServer(disk) { controller.tree.reload() }
+    }
+
+    /// Closes the windows of a disk that was ejected or taken away. Those on a
+    /// server that was lost stay, and offer to connect again.
     @objc private func diskGone(_ notification: Notification) {
-        guard let disk = (notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL)?.standardizedFileURL.path, disk != "/" else { return }
-        for (id, controller) in windows where id == disk || id.hasPrefix(disk + "/") { controller.window?.close() }
+        guard let url = Self.disk(notification), url.path != "/" else { return }
+        let disk = url.path, wasEjected = commands.wasEjected(url)
+        for (id, controller) in windows where id == disk || id.hasPrefix(disk + "/") {
+            if !wasEjected, controller.isOnServer(url) { controller.tree.reload() } else { controller.window?.close() }
+        }
     }
 
     /// Replaces a window with one for the folder's new place, looking the same.
@@ -155,7 +173,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func open(_ items: [FileItem]) {
         guard Self.agrees(toOpen: items.count, "items") else { return }
-        for item in items { open(item.url, from: iconFrame(of: item.url)) }
+        for item in items {
+            // Looking first could wait for a lost server, with nothing to see meanwhile.
+            if item.isVolume { openFolder(item.url, from: iconFrame(of: item.url)) } else { open(item.url, from: iconFrame(of: item.url)) }
+        }
     }
 
     /// Asks first if that is a lot.
@@ -289,7 +310,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Makes a window without showing it.
     private func make(_ folder: URL, state: FolderViewState, key: Task<FolderKey?, Never>) -> FolderWindowController {
         let id = folder.standardizedFileURL.path
-        let controller = FolderWindowController(folder: folder, state: state, look: look, preferences: preferences, commands: commands)
+        let controller = FolderWindowController(folder: folder, state: state, look: look, preferences: preferences, commands: commands, loader: loader)
+        controller.connect(with: connector)
         controller.onOpen = { [weak self] in self?.open($0) }
         controller.onOpenWith = { [weak self] in self?.open($0, with: $1) }
         controller.onInfo = { [weak self] in self?.showInfo($0) }

@@ -294,6 +294,17 @@ the app, and no copyrighted icons in the public repository (2026-12-30).
 - Geoff chose which to redraw and how on 2026-12-30. That is piece 4b of
   [stage-4.md](stage-4.md).
 
+### Later: copy a pathname
+
+Suggested by Geoff, 2026-12-30, as something to think about. Not approved yet.
+
+- Holding Option turns Copy into "Copy “Name” as Pathname", in the Edit menu and the menu for
+  a right click, as in macOS. The shortcut is Option-Cmd-C, which nothing else uses.
+- macOS swaps the two by itself (`NSMenuItem.isAlternate`), even while the menu is open.
+- Copies plain text. Several items give one path to a line, titled "Copy 3 Items as Pathnames".
+- It could also work for disks and items in the Trash, since nothing is changed.
+- To decide: with nothing selected, whether it copies the path of the window's folder.
+
 ### Nice to have: dark mode
 
 Suggested by Geoff, 2026-12-30. The classic Mac OS had no dark mode, so the colours are

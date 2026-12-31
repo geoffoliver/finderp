@@ -22,8 +22,7 @@ Each ends with a working app and is a good place to clear.
 | 4f | Search (Cmd-F): Spotlight where indexed, and a name search elsewhere that can be stopped | Tests on temporary folders, then by hand |
 | 4g | System 7 skin, switching live | Pixel tests against captures |
 
-4g needs System 7 to measure from. Geoff is working on an emulator, or else screenshots
-(2026-12-30). It is last so that nothing waits for them.
+4g has System 7 to measure from: see "For 4g" below. A few captures are still missing.
 
 ## 4a: small settings
 
@@ -149,6 +148,23 @@ Geoff tried it on 2026-12-30 ("it works great"), without saying which of these w
 covered: a home folder (without Full Disk Access, macOS may ask for permission
 when measuring reaches protected folders), sorting by Size while sizes arrive, and a
 window on a real server, which should show "—".
+
+## For 4g: the System 7 captures
+
+Geoff took six on 2026-12-30, from Infinite Mac in a browser. They are in `~/Downloads/macos7`,
+outside the repository because they show Apple's artwork.
+
+- They are exact: every System 7 pixel is a clean block of two by two. The blocks start at
+  (0, 1) in some pictures, (1, 1) in others.
+- Colours are in the profile of Geoff's screen ("LG Ultra HD"). Convert them to sRGB first,
+  and check that white, black and greys come out as expected.
+- They show: active and inactive windows, title bars, the strip with its double line, icon
+  view, scroll bars active, inactive and with nothing to scroll, folders that are plain, open,
+  selected, and selected in an inactive window, disk icons, and the Trash empty and full.
+- Still missing: a list view (headings, triangles, a selected row), and the close box, zoom
+  box and scroll arrows while pressed.
+- What differs from Platinum: no collapse box, the title bar has no icon, everything is flat
+  white, and the scroll bar's box is one fixed size.
 
 ## Later: icons from picture files
 

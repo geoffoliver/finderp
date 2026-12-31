@@ -116,8 +116,10 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
                     if let self { self.tree.showsHidden = self.preferences.showsHiddenFiles }
                     self?.chooseSizes()
                     self?.content.appearanceChanged()
+                    self?.container.needsLayout = true
                     self?.container.needsDisplay = true
                     self?.showTravel()
+                    self?.showTitleIcon()
                 }
             }
         }
@@ -228,11 +230,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         showAwaited(selectionBefore: selection)
         selectionChanged()
         if tree.expandedFolders != savedExpansion { stateChanged() }
-        if let window = classicWindow {
-            let icon = titleIcon(of: folder)
-            if window.titleIcon !== icon { window.titleIcon = icon }
-        }
-        container.availableBytes = model.availableBytes
+        showTitleIcon()
+        container.space = model.space
         switch model.phase {
         case .loading where model.items.isEmpty: container.status = .loading
         case .failed(let message, let isPermission): container.status = .failed(message, isPermission: isPermission)
@@ -241,6 +240,11 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         }
         // Hiding the contents takes the keyboard from them.
         if let window, !content.view.isHidden, window.firstResponder === window { window.makeFirstResponder(content.focusView) }
+    }
+
+    private func showTitleIcon() {
+        let icon = titleIcon(of: folder)
+        if let window = classicWindow, window.titleIcon !== icon { window.titleIcon = icon }
     }
 
     private func selectionChanged() {
@@ -255,7 +259,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         measured = disk?.url
         guard let disk else { return }
         Task { [weak self] in
-            let free = await DirectoryLoader.availableBytes(at: disk.url)
+            let free = await DirectoryLoader.space(at: disk.url)?.available
             // Something else may have been selected meanwhile.
             if let self, measured == disk.url { container.diskNote = free.map(disk.spaceNote) }
         }
@@ -815,7 +819,7 @@ final class FolderContainerView: NSView, ActivityDependent {
         }
     }
     var status: Status = .loading { didSet { if status != oldValue { statusChanged() } } }
-    var availableBytes: Int64? { didSet { if availableBytes != oldValue { needsDisplay = true } } }
+    var space: DiskSpace? { didSet { if space != oldValue { needsDisplay = true } } }
     /// Says how full the selected disk is, in place of the number of items.
     var diskNote: String? { didSet { if diskNote != oldValue { needsDisplay = true } } }
     var showsGrid = false { didSet { needsDisplay = true } }
@@ -895,22 +899,21 @@ final class FolderContainerView: NSView, ActivityDependent {
     override func draw(_ dirtyRect: NSRect) {
         look.skin.palette.content.setFill()
         bounds.fill()
-        let active = isInActiveWindow, palette = look.skin.palette, font = look.font(.views)
+        let active = isInActiveWindow
         look.skin.drawInfoBar(in: infoBar, active: active, showsGrid: showsGrid)
-        var text = switch status {
+        look.skin.drawStripText(stripText, in: infoBar, buttons: travel == nil ? 0 : 38, font: look.font(.views), active: active)
+    }
+
+    var stripText: StripText {
+        func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+        let text = switch status {
         case .loading: "Loading…"
         case .items(let count): count == 1 ? "1 item" : "\(count.formatted()) items"
         case .failed: "Not available"
         case .disconnected: "Disconnected"
         }
-        if case .items = status, let diskNote {
-            text = diskNote
-        } else if case .items = status, let availableBytes {
-            text += ", \(ByteCountFormatter.string(fromByteCount: availableBytes, countStyle: .file)) available"
-        }
-        // Equal room on both sides keeps it centred beside the grid mark and buttons.
-        SkinText.drawLine(SkinText.attributed(text, font: font, color: active ? palette.text : palette.inactiveText, alignment: .center),
-                          in: infoBar.insetBy(dx: travel == nil ? 20 : 38, dy: 0), font: font)
+        guard case .items = status else { return StripText(status: text) }
+        return StripText(status: text, used: space?.used.map { "\(size($0)) in disk" }, available: space.map { "\(size($0.available)) available" }, note: diskNote)
     }
 
     private func statusChanged() {

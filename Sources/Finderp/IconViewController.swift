@@ -285,6 +285,8 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
     }
 
     func appearanceChanged() {
+        collection.backgroundColors = [look.skin.palette.content]
+        (view as? NSScrollView)?.backgroundColor = look.skin.palette.content
         grid.cell = cellSize
         grid.invalidateLayout()
         let selection = selectedURLs

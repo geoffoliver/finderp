@@ -8,7 +8,8 @@ Geoff has seen it (2026-12-30): "it'll do ok", but the larger icons are "meh". T
 redrawn later. 4c is built, tested and tried by Geoff.
 4d is built, tested and tried by Geoff. 4e is built and tested, and Geoff
 said it "looks great" (2026-12-30). 4f is built, tested and tried by
-Geoff ("works great", 2026-12-30). Next is 4g.**
+Geoff ("works great", 2026-12-30). 4g is built, tested and tried by
+Geoff ("looks great", 2026-12-30), who chose to keep the strip above lists. Stage 4 is done.**
 
 ## Pieces
 
@@ -24,7 +25,7 @@ Each ends with a working app and is a good place to clear.
 | 4f | Search (Cmd-F): Spotlight where indexed, and a name search elsewhere that can be stopped | Tests on temporary folders, then by hand |
 | 4g | System 7 skin, switching live | Pixel tests against captures |
 
-4g has System 7 to measure from: see "For 4g" below. A few captures are still missing.
+4g has System 7 to measure from: see "For 4g" below. Nothing is missing any more.
 
 ## 4a: small settings
 
@@ -233,6 +234,42 @@ Show in Folder with one window for all folders on and off, Quick Look with the a
 dragging a result into a folder window. Real Spotlight was only tried on `~/Work`,
 `/Applications` and `/Library`; the tests use a pretend one.
 
+## 4g: the System 7 skin
+
+Settings > Appearance > "Windows look like" (the pane was called Fonts). Open windows change at once
+and keep their size, selection and collapsed state. Each skin keeps its own fonts.
+
+- `SystemSevenSkin` draws it, `SystemSevenIcon` its icons. `SystemSevenSkinTests` compares title bars,
+  boxes, scroll bars, the strip, headings and triangles with the captures, point by point.
+- The emulator brightened every colour, by raising each level to the power 0.7: EE became F3, and CCCCFF
+  became DADAFF. The skin uses the original values, as Platinum does.
+- `SkinMetrics` now says where the scroll arrows are, how long the box is, and where things go in lists.
+  `boxes` says which title bar boxes there are.
+- Geneva 9 has its original widths, and the original i, j, l and y, which the outline font draws
+  differently (`PixelText.Original`). They come from about 60 lines of captured text. They suit
+  the Geneva that macOS has and the one in `fonts/`, but not older ones named `GenevaPlain`,
+  which the app does not pick.
+- Two installed fonts can both be called Chicago. The one in `fonts/` has the original widths, so
+  it is preferred. Title text has no grey edges in this skin.
+- Scroll views now clip to their bounds. Without that, a list painted over the window's edge after a
+  change of skin.
+
+Choices made in 4g, easy to change:
+
+- Lists keep the strip, with the headings below it. In System 7 the headings took the strip's place, but
+  then the number of items, free space and the Back and Forward buttons would have nowhere to go.
+- There is no collapse box, but double-clicking the title bar and the menu still collapse a window.
+- There is no button to reverse a list's order. Clicking the sorted heading again does it, and as
+  in System 7 nothing shows which way it runs.
+- Aliases are marked only by their slanted names, as in System 7.
+- The edges for resizing are only 2 points wide, like the frame. The grow box works as before.
+- Icons are our own drawings. Icon spacing and the size choices are the same in both skins.
+- The Back and Forward arrows and the network drive are ours, because System 7 had neither.
+
+Geoff tried it on 2026-12-30, without saying which of these were covered: switching with several windows open, one of them collapsed; dragging the scroll box
+and holding each arrow; pressing the close and zoom boxes; labels on icons and in lists; renaming;
+and one window for all folders turned on.
+
 ## For 4g: the System 7 captures
 
 Geoff took seven and a recording on 2026-12-30, from Infinite Mac in a browser. They are in `~/Downloads/macos7`,
@@ -269,8 +306,14 @@ outside the repository because they show Apple's artwork.
 ###########
 ```
 
-- Still missing: a scroll arrow while pressed, and a selected row in a list. If they never
-  come, darken the arrow as Platinum does, and select a name as in the icon view.
+- A selected row in a list: only the icon and the name are selected, not the whole row, just
+  as in Mac OS 9 (Geoff, 2026-12-30). Finderp's lists already do this.
+- A pressed scroll arrow, from Geoff's second recording (10.02.58, also in `~/Downloads/macos7`):
+  the arrow turns solid black, outline and inside, and keeps its shape. Its button does not
+  change, unlike Platinum's. The up arrow is clearest at about 6.8 seconds, with the pointer clear
+  of it. The down arrow is pressed at about 4.4 and 5.1. The recording also shows active scroll bars,
+  with the box at several places, in a list longer than its window. Its colours are Rec. 709.
+  macOS puts a narrow space before "PM" in these names, so match them with a wildcard.
 - What differs from Platinum: no collapse box, the title bar has no icon, everything is flat
   white, and the scroll bar's box is one fixed size.
 
@@ -283,5 +326,5 @@ whether they are built into the app or read from a folder that anyone can add to
 
 ## Checking
 
-`scripts/test.sh` runs everything (475 tests, about 45 seconds). Plain `swift test` uses the
+`scripts/test.sh` runs everything (509 tests, about 45 seconds). Plain `swift test` uses the
 wrong toolchain and fails to build.

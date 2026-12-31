@@ -53,6 +53,9 @@ final class FindWindowController: NSWindowController {
             NotificationCenter.default.addObserver(forName: .preferencesDidChange, object: preferences, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.reload() }
             },
+            NotificationCenter.default.addObserver(forName: .skinAppearanceDidChange, object: look, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reload() }
+            },
         ]
         update()
     }

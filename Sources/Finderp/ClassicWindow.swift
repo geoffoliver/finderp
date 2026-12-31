@@ -74,6 +74,12 @@ class ClassicWindow: NSWindow {
     /// Shows something else in the same window.
     func replaceContent(_ view: NSView) { frameView.replaceContent(view) }
 
+    /// The same window, drawn by another skin or with other fonts.
+    fileprivate func appearanceChanged() {
+        if isShaded { setFrame(WindowGeometry.shaded(frame, height: shadedHeight), display: true) }
+        invalidateCursorRects(for: frameView)
+    }
+
     // MARK: Shade
 
     func setShaded(_ shaded: Bool) {
@@ -208,11 +214,18 @@ final class ClassicFrameView: NSView {
         addSubview(growBox)
         boxes.values.forEach(addSubview)
         observer = NotificationCenter.default.addObserver(forName: .skinAppearanceDidChange, object: look, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.needsDisplay = true }
+            MainActor.assumeIsolated { self?.appearanceChanged() }
         }
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    private func appearanceChanged() {
+        needsLayout = true
+        activityChanged()
+        boxes.values.forEach { $0.needsDisplay = true }
+        (window as? ClassicWindow)?.appearanceChanged()
+    }
 
     func replaceContent(_ view: NSView) {
         content.removeFromSuperview()
@@ -245,7 +258,7 @@ final class ClassicFrameView: NSView {
 
     func activityChanged() {
         needsDisplay = true
-        boxes.values.forEach { $0.isHidden = !isInActiveWindow }
+        boxes.forEach { $1.isHidden = !isInActiveWindow || !look.skin.boxes.contains($0) }
         func refresh(_ view: NSView) {
             if view is any ActivityDependent { view.needsDisplay = true }
             view.subviews.forEach(refresh)
@@ -260,12 +273,9 @@ final class ClassicFrameView: NSView {
     }
 
     private func boxFrame(_ box: TitleBarBox) -> CGRect {
-        let m = look.skin.metrics, right = frameRect.width - m.boxInset - m.boxSize
-        let x = switch box {
-        case .close: m.boxInset
-        case .zoom: right - m.boxSize - 3
-        case .collapse: right
-        }
+        let m = look.skin.metrics
+        guard let place = look.skin.boxes.filter({ $0 != .close }).firstIndex(of: box) ?? (box == .close ? 0 : nil) else { return .zero }
+        let x = box == .close ? m.boxInset : frameRect.width - m.boxInset - m.boxSize - CGFloat(place) * (m.boxSize + 3)
         return CGRect(x: x, y: floor((m.titleBarHeight - m.boxSize) / 2), width: m.boxSize, height: m.boxSize)
     }
 
@@ -281,9 +291,9 @@ final class ClassicFrameView: NSView {
         // A shaded window leaves its contents alone, so nothing is squashed.
         guard !isShaded else { return }
         content.frame = contentArea
-        // Reaches past the contents, over the window's inner edge.
-        let corner = look.skin.metrics.scrollerWidth
-        growBox.frame = CGRect(x: contentArea.maxX - corner, y: contentArea.maxY - corner, width: corner + 4, height: corner + 4)
+        // Can reach past the contents, over the window's inner edge.
+        let corner = look.skin.metrics.scrollerWidth, reach = look.skin.metrics.growReach
+        growBox.frame = CGRect(x: contentArea.maxX - corner, y: contentArea.maxY - corner, width: corner + reach, height: corner + reach)
     }
 
     override func draw(_ dirtyRect: NSRect) {

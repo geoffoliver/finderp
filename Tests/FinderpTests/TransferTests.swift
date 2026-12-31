@@ -269,7 +269,8 @@ extension WindowTests.FileCommandTests {
         #expect(a as URL? == icons.tree.root.items[2].url)
         let b = table.dataSource?.outlineView?(table, pasteboardWriterForItem: table.item(atRow: 2)!) as? NSURL
         #expect(b as URL? == list.tree.root.items[2].url)
-        // Dragging from beside a name chooses rows instead.
+        // Dragging from beside a name chooses rows instead. Rows are made when they are laid out.
+        list.window?.contentView?.layoutSubtreeIfNeeded()
         let row = table.rect(ofRow: 2)
         #expect(table.canDragRows(with: [2], at: CGPoint(x: 30, y: row.midY)))
         #expect(!table.canDragRows(with: [2], at: CGPoint(x: 205, y: row.midY)))

@@ -64,7 +64,7 @@ extension WindowTests { @MainActor @Suite struct ClassicWindowTests {
         let defaults = UserDefaults(suiteName: "FinderpTests-\(UUID())")!
         let c = SettingsWindowController(look: SkinAppearance(defaults: defaults), preferences: Preferences(defaults: defaults))
         let tabs = try #require(c.window?.contentViewController as? NSTabViewController)
-        #expect(tabs.tabViewItems.map(\.label) == ["General", "Views", "Fonts"])
+        #expect(tabs.tabViewItems.map(\.label) == ["General", "Views", "Appearance"])
         for (i, item) in tabs.tabViewItems.enumerated() {
             tabs.selectedTabViewItemIndex = i
             let pane = try #require(item.viewController as? SettingsPane)

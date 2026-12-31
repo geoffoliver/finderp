@@ -14,7 +14,7 @@ public final class FolderModel {
     public private(set) var items: [FileItem] = []
     public private(set) var phase: Phase = .loading
     /// Free space on the folder's disk, once known.
-    public private(set) var availableBytes: Int64?
+    public private(set) var space: DiskSpace?
     /// True while the disk is being read, including quiet refreshes.
     public var isBusy: Bool { task != nil }
     public var onChange: (() -> Void)?
@@ -260,8 +260,8 @@ public final class FolderModel {
         // Each disk has its own.
         guard !FolderPath.isComputer(url) else { return }
         Task { [weak self, url] in
-            guard let bytes = await DirectoryLoader.availableBytes(at: url), let self, bytes != availableBytes else { return }
-            availableBytes = bytes
+            guard let new = await DirectoryLoader.space(at: url), let self, new != space else { return }
+            space = new
             onChange?()
         }
     }

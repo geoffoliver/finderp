@@ -6,7 +6,10 @@ import AppKit
 public final class PlatinumSkin: Skin {
     public let id = "platinum"
     public let name = "Platinum"
-    public let metrics = SkinMetrics(titleBarHeight: 22, border: 6, boxSize: 13, boxInset: 4, scrollerWidth: 15, infoBarHeight: 21, headerHeight: 21, shadow: 1)
+    public let metrics = SkinMetrics(titleBarHeight: 22, border: 6, boxSize: 13, boxInset: 4, scrollerWidth: 15, infoBarHeight: 21, headerHeight: 21, shadow: 1, growReach: 4,
+                                     list: ListMetrics(triangle: 4, icon: 22, text: 42, headingIndent: 43, rowHeight: 19, rowLine: 1))
+    public let boxes: [TitleBarBox] = [.close, .collapse, .zoom]
+    public let hasSortButton = true
     public let defaultFonts = SkinFonts(system: FontChoice(family: "Charcoal", size: 12, smooth: false), views: FontChoice(family: "Geneva", size: 10, smooth: false))
     public let palette: SkinPalette
 
@@ -142,6 +145,13 @@ public final class PlatinumSkin: Skin {
             fill(CGRect(x: rect.minX + 4, y: rect.minY + 3 + CGFloat(i) * 4, width: 13, height: 1), track)
             fill(CGRect(x: rect.minX + 4 + CGFloat(i) * 4, y: rect.minY + 3, width: 1, height: 13), track)
         }
+    }
+
+    public func drawStripText(_ text: StripText, in rect: CGRect, buttons: CGFloat, font: ResolvedFont, active: Bool) {
+        let line = text.note ?? ([text.status] + [text.available].compactMap { $0 }).joined(separator: ", ")
+        // Equal room on both sides keeps it centred beside the grid mark and buttons.
+        SkinText.drawLine(SkinText.attributed(line, font: font, color: active ? palette.text : palette.inactiveText, alignment: .center),
+                          in: rect.insetBy(dx: max(20, buttons), dy: 0), font: font)
     }
 
     /// Mac OS 9 had no such buttons. The arrows are those of its scroll bars.
@@ -307,22 +317,11 @@ public final class PlatinumSkin: Skin {
     /// The outline of the folder and its shadow, filled with dots. Lines and dots
     /// are a point wide at any size, so `rect` must be the size it is seen at.
     public func drawOpenFolderIcon(in rect: CGRect) {
-        let size = Int(rect.width), unit = 32 / CGFloat(max(1, size))
         let outer: [(CGFloat, CGFloat)] = [
             (0, 2), (2, 2), (2, 0), (5.5, 0), (14, 4.2), (18, 4), (22, 5.8), (25, 9), (25, 20.5),
             (28, 21), (31, 24.5), (30.5, 28), (27.5, 30.5), (26.5, 32), (21, 32), (0, 21.8),
         ]
-        let shape = NSBezierPath()
-        for (i, p) in outer.enumerated() { i == 0 ? shape.move(to: CGPoint(x: p.0, y: p.1)) : shape.line(to: CGPoint(x: p.0, y: p.1)) }
-        shape.close()
-        func inside(_ x: Int, _ y: Int) -> Bool { shape.contains(CGPoint(x: (CGFloat(x) + 0.5) * unit, y: (CGFloat(y) + 0.5) * unit)) }
-        for y in 0..<size {
-            for x in 0..<size where inside(x, y) {
-                let isEdge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)
-                fill(CGRect(x: rect.minX + CGFloat(x), y: rect.minY + CGFloat(y), width: 1, height: 1),
-                     isEdge || (x + 2 * (y % 2)) % 4 == 0 ? outline : accentLight)
-            }
-        }
+        IconBrush.dot(IconBrush.shape(outer.map { (Double($0.0), Double($0.1)) }), in: rect, line: outline, fill: accentLight)
     }
 
     /// A small all-in-one Mac, in blocks one point wide in a 16 point icon.

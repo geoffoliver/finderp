@@ -87,8 +87,11 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
         view = scroll
     }
 
-    /// 18 points and a line below, as in Mac OS 9, or more for larger fonts.
-    private var rowHeight: CGFloat { max(19, SkinText.lineHeight(look.font(.views)) + 5) }
+    /// As the skin's system had, or more for larger fonts.
+    private var rowHeight: CGFloat {
+        let list = look.skin.metrics.list
+        return max(list.rowHeight, SkinText.lineHeight(look.font(.views)) + 4 + list.rowLine)
+    }
 
     var focusView: NSView { table }
     var columnWidths: [String: Double] {
@@ -159,8 +162,8 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
 
     private func namePlace(_ url: URL) -> CGRect? {
         guard let row = (0..<table.numberOfRows).first(where: { table.node(at: $0)?.item?.url == url }), let node = table.node(at: row) else { return nil }
-        let cell = table.frameOfCell(atColumn: 0, row: row), start = ListLayout(depth: node.depth, height: cell.height).text
-        return CGRect(x: cell.minX + start, y: cell.minY, width: max(0, cell.width - start), height: cell.height - 1)
+        let cell = table.frameOfCell(atColumn: 0, row: row), start = ListLayout(depth: node.depth, height: cell.height, in: look).text
+        return CGRect(x: cell.minX + start, y: cell.minY, width: max(0, cell.width - start), height: cell.height - look.skin.metrics.list.rowLine)
     }
 
     private func markRenamed() {
@@ -176,7 +179,7 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
         let path = url.standardizedFileURL.path
         guard let row = (0..<table.numberOfRows).first(where: { table.node(at: $0)?.item?.url.standardizedFileURL.path == path }),
               let node = table.node(at: row) else { return nil }
-        let cell = table.frameOfCell(atColumn: 0, row: row), icon = ListLayout(depth: node.depth, height: cell.height).icon
+        let cell = table.frameOfCell(atColumn: 0, row: row), icon = ListLayout(depth: node.depth, height: cell.height, in: look).icon
         return table.onScreen(icon.offsetBy(dx: cell.minX, dy: cell.minY))
     }
 
@@ -235,6 +238,8 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
     }
 
     func appearanceChanged() {
+        table.backgroundColor = look.skin.palette.list
+        table.enclosingScrollView?.backgroundColor = look.skin.palette.list
         table.rowHeight = rowHeight
         for column in table.tableColumns { column.isHidden = SortKey(rawValue: column.identifier.rawValue).map { !isShown($0) } ?? false }
         let selection = selectedURLs
@@ -307,23 +312,25 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
     }
 }
 
-/// Where things go in the Name column, measured from Mac OS 9. The triangles
+/// Where things go in the Name column, measured from each system. The triangles
 /// stay in line at the left, however deep the item is.
-struct ListLayout {
+@MainActor struct ListLayout {
     static let step: CGFloat = 24
     static let clickable: Range<CGFloat> = 0..<21
     let start: CGFloat
     let height: CGFloat
+    private let list: ListMetrics
 
-    init(depth: Int, height: CGFloat) {
+    init(depth: Int, height: CGFloat, in look: SkinAppearance) {
+        list = look.skin.metrics.list
         start = CGFloat(depth) * Self.step
         self.height = height
     }
 
-    private func middle(_ size: CGFloat) -> CGFloat { floor((height - 1 - size) / 2) }
-    var triangle: CGRect { CGRect(x: 4, y: middle(12), width: 13, height: 12) }
-    var icon: CGRect { CGRect(x: start + 22, y: middle(16), width: 16, height: 16) }
-    var text: CGFloat { start + 42 }
+    private func middle(_ size: CGFloat) -> CGFloat { floor((height - list.rowLine - size) / 2) }
+    var triangle: CGRect { CGRect(x: list.triangle, y: middle(12), width: 13, height: 12) }
+    var icon: CGRect { CGRect(x: start + list.icon, y: middle(16), width: 16, height: 16) }
+    var text: CGFloat { start + list.text }
 }
 
 /// Leaves drawing to the skin, and expanding to `FolderTree`.
@@ -557,25 +564,28 @@ final class ListCellView: NSView {
     /// True while a drag is held over this folder.
     var isDropTarget = false { didSet { if isDropTarget != oldValue { needsDisplay = true } } }
 
-    var iconBox: CGRect? { node.flatMap { $0.item != nil && key == .name ? ListLayout(depth: $0.depth, height: bounds.height).icon : nil } }
+    var iconBox: CGRect? {
+        guard let look, let node, node.item != nil, key == .name else { return nil }
+        return ListLayout(depth: node.depth, height: bounds.height, in: look).icon
+    }
     var contentBox: CGRect? { if let iconBox, let nameBox { iconBox.union(nameBox).intersection(bounds).integral } else { nil } }
     /// The box around a selected item's name.
     var nameBox: CGRect? {
         guard let look, let node, node.item != nil, key == .name else { return nil }
-        let font = look.font(.views), height = SkinText.lineHeight(font), area = textArea(node)
+        let font = look.font(.views), height = SkinText.lineHeight(font), area = textArea(node, look)
         let string = SkinText.attributed(text, font: font, color: look.skin.palette.text, slanted: node.item?.isAlias == true)
         return CGRect(x: area.minX - 1, y: floor((area.height - height) / 2), width: min(area.width, SkinText.width(string, font: font)) + 2, height: height)
     }
 
-    private func textArea(_ node: FolderTree.Node) -> CGRect {
-        let start = key == .name ? ListLayout(depth: node.depth, height: bounds.height).text : 6
-        return CGRect(x: start, y: 0, width: max(0, bounds.width - start - 5), height: bounds.height - 1)
+    private func textArea(_ node: FolderTree.Node, _ look: SkinAppearance) -> CGRect {
+        let start = key == .name ? ListLayout(depth: node.depth, height: bounds.height, in: look).text : 6
+        return CGRect(x: start, y: 0, width: max(0, bounds.width - start - 5), height: bounds.height - look.skin.metrics.list.rowLine)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let look, let node else { return }
         let selected = (superview as? NSTableRowView)?.isSelected == true || isDropTarget
-        let p = look.skin.palette, font = look.font(.views), layout = ListLayout(depth: node.depth, height: bounds.height)
+        let p = look.skin.palette, font = look.font(.views), layout = ListLayout(depth: node.depth, height: bounds.height, in: look)
         if key == .name, node.isExpandable { look.skin.drawTriangle(in: layout.triangle, expanded: node.isExpanded) }
         icon?.drawIcon(in: layout.icon, selected: selected, dimmed: node.item?.isHidden == true, tint: Labels.color(node.item?.labelColor ?? 0))
         if hidesName { return }
@@ -589,7 +599,7 @@ final class ListCellView: NSView {
             p.selection.setFill()
             nameBox.fill()
         }
-        SkinText.drawLine(string, in: textArea(node), font: font)
+        SkinText.drawLine(string, in: textArea(node, look), font: font)
     }
 }
 
@@ -610,7 +620,7 @@ final class SkinnedHeaderView: NSTableHeaderView {
         for (i, column) in table.tableColumns.enumerated() where !column.isHidden {
             let rect = headerRect(ofColumn: i), key = SortKey(rawValue: column.identifier.rawValue)
             look.skin.drawHeading(column.title, in: rect, sorted: key == table.sort.key, alignment: key == .size ? .right : .left,
-                                  indent: key == .name ? 43 : 7, font: font)
+                                  indent: key == .name ? look.skin.metrics.list.headingIndent : 7, font: font)
             end = max(end, rect.maxX)
         }
         if end < bounds.maxX {
@@ -636,7 +646,6 @@ final class SortButtonView: NSView {
     init(look: SkinAppearance) {
         self.look = look
         super.init(frame: CGRect(x: 0, y: 0, width: look.skin.metrics.scrollerWidth, height: look.skin.metrics.headerHeight))
-        setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel("Reverse Order")
     }
@@ -644,9 +653,12 @@ final class SortButtonView: NSView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
 
+    override func isAccessibilityElement() -> Bool { look.skin.hasSortButton }
+
     override func draw(_ dirtyRect: NSRect) { look.skin.drawSortButton(in: bounds, ascending: sort().ascending, pressed: isPressed) }
 
     override func mouseDown(with event: NSEvent) {
+        guard look.skin.hasSortButton else { return }
         isPressed = true
         while let next = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
             let isInside = bounds.contains(convert(next.locationInWindow, from: nil))

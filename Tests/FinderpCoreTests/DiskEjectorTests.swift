@@ -10,7 +10,7 @@ import Testing
     @Test func readsADisksSpaceThenEjectsIt() async throws {
         let disk = try TemporaryDisk(megabytes: 10), item = try FileItem(url: disk.url), capacity = try #require(item.capacity)
         #expect(item.isVolume && item.isEjectable && item.size == nil && item.sizeToShow == capacity)
-        let free = try #require(await DirectoryLoader.availableBytes(at: disk.url))
+        let free = try #require(await DirectoryLoader.space(at: disk.url)?.available)
         #expect(capacity > 5_000_000 && capacity < 11_000_000 && free > 0 && free <= capacity)
         #expect(try FileItem(url: disk.url.deletingLastPathComponent()).capacity == nil)
         // Nothing is ejected unless asked for on purpose.

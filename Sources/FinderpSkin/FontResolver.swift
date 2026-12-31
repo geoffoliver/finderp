@@ -22,10 +22,13 @@ public struct FontChoice: Codable, Hashable, Sendable {
 public struct SkinFonts: Sendable {
     public var system: FontChoice
     public var views: FontChoice
+    /// Whether text that is not smooth still has grey edges from size 12 up.
+    public var greysEdges: Bool
 
-    public init(system: FontChoice, views: FontChoice) {
+    public init(system: FontChoice, views: FontChoice, greysEdges: Bool = true) {
         self.system = system
         self.views = views
+        self.greysEdges = greysEdges
     }
 
     public subscript(role: FontRole) -> FontChoice { role == .system ? system : views }
@@ -37,6 +40,7 @@ public struct ResolvedFont {
     public let family: String?
     public let requested: String
     public let smooth: Bool
+    var greysEdges = true
     public var isFallback: Bool { family != requested }
 }
 
@@ -51,6 +55,8 @@ public struct FontResolver {
     public static let installed = FontResolver { family, size in
         // Checking the family first stops macOS substituting another font.
         guard NSFontManager.shared.availableFontFamilies.contains(family) else { return nil }
+        // Two fonts are called Chicago. This one has the original letters and widths.
+        if family == "Chicago", let original = NSFont(name: "ChicagoBold", size: size) { return original }
         return NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size)
             ?? NSFont(descriptor: NSFontDescriptor(fontAttributes: [.family: family]), size: size)
     }
@@ -61,9 +67,9 @@ public struct FontResolver {
         let families = [wanted.family, defaults[role].family, role == .system ? "Chicago" : "Geneva"]
         for family in families {
             if let font = lookup(family, size) {
-                return ResolvedFont(font: font, family: family, requested: wanted.family, smooth: wanted.smooth)
+                return ResolvedFont(font: font, family: family, requested: wanted.family, smooth: wanted.smooth, greysEdges: defaults.greysEdges)
             }
         }
-        return ResolvedFont(font: .systemFont(ofSize: size), family: nil, requested: wanted.family, smooth: wanted.smooth)
+        return ResolvedFont(font: .systemFont(ofSize: size), family: nil, requested: wanted.family, smooth: wanted.smooth, greysEdges: defaults.greysEdges)
     }
 }

@@ -1,7 +1,7 @@
 # Finderp
 
 A file browser for modern macOS with the look and feel of the classic Mac OS
-Finder. Personal project, macOS 15 or later. See
+Finder: Mac OS 8 and 9, or System 7. Personal project, macOS 15 or later. See
 [the web page](https://geoffoliver.github.io/finderp/) and [docs/plan.md](docs/plan.md).
 
     scripts/test.sh                 # run the tests

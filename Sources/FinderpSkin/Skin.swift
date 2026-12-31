@@ -11,12 +11,32 @@ public struct SkinMetrics: Sendable {
     public var headerHeight: CGFloat
     /// The hard shadow along the right and bottom edges.
     public var shadow: CGFloat
+    /// How far the grow box reaches over the window's edge.
+    public var growReach: CGFloat
+    /// Whether a scroll bar has an arrow at each end, or both at the far one.
+    public var arrowsAtBothEnds = false
+    /// The length of a scroll bar's box, or nil if it shows how much is in view.
+    public var knobLength: CGFloat?
+    public var list: ListMetrics
+}
+
+/// Where things go in a list's Name column.
+public struct ListMetrics: Sendable {
+    public var triangle: CGFloat
+    public var icon: CGFloat
+    public var text: CGFloat
+    public var headingIndent: CGFloat
+    /// The least a row can be, with any line below it.
+    public var rowHeight: CGFloat
+    /// The thickness of the line below each row.
+    public var rowLine: CGFloat
 }
 
 public struct SkinPalette: Sendable {
     public var window: NSColor
     public var content: NSColor
     public var text: NSColor
+    /// For the title and strip of an inactive window, and for notes in lists.
     public var inactiveText: NSColor
     /// Behind the names of selected items.
     public var selection: NSColor
@@ -29,6 +49,23 @@ public struct SkinPalette: Sendable {
 
 public enum TitleBarBox: CaseIterable, Sendable { case close, zoom, collapse }
 
+/// What the strip along the top of a window says.
+public struct StripText: Equatable {
+    /// Usually how many items there are.
+    public var status: String
+    public var used: String?
+    public var available: String?
+    /// Something to say in place of the rest.
+    public var note: String?
+
+    public init(status: String, used: String? = nil, available: String? = nil, note: String? = nil) {
+        self.status = status
+        self.used = used
+        self.available = available
+        self.note = note
+    }
+}
+
 /// How a kind of window looks. Drawing expects flipped views (origin top left)
 /// and whole-point rectangles, which stay crisp at every display scale.
 @MainActor
@@ -38,6 +75,10 @@ public protocol Skin: AnyObject {
     var metrics: SkinMetrics { get }
     var palette: SkinPalette { get }
     var defaultFonts: SkinFonts { get }
+    /// The title bar's boxes, with those on the right in order from the edge.
+    var boxes: [TitleBarBox] { get }
+    /// Whether a button above a list's scroll bar reverses the order.
+    var hasSortButton: Bool { get }
 
     /// `rect` leaves out the shadow, which is drawn just outside it.
     func drawFrame(_ rect: CGRect, active: Bool)
@@ -48,6 +89,8 @@ public protocol Skin: AnyObject {
     /// Covers the scroll bars' corner and the window edge beside it.
     func drawGrowBox(in rect: CGRect, active: Bool)
     func drawInfoBar(in rect: CGRect, active: Bool, showsGrid: Bool)
+    /// `buttons` is how much of the right side the Back and Forward buttons take.
+    func drawStripText(_ text: StripText, in rect: CGRect, buttons: CGFloat, font: ResolvedFont, active: Bool)
     /// A Back or Forward button, drawn over the info bar.
     func drawTravelButton(in rect: CGRect, forward: Bool, enabled: Bool, pressed: Bool)
     func drawScroller(_ scroller: ScrollerState, in rect: CGRect, vertical: Bool, active: Bool)
@@ -83,7 +126,7 @@ public struct ScrollerState: Equatable {
     /// Where the knob is along the bar, or nil when everything already fits.
     public var knob: Range<CGFloat>?
     public var pressed: Arrow?
-    /// Both arrows sit together at the end, each with a line before it.
+    /// Each arrow has a line between it and the rest of the bar.
     public static let arrowLength: CGFloat = 15
 
     public init(knob: Range<CGFloat>?, pressed: Arrow? = nil) {
@@ -107,7 +150,11 @@ public enum SkinText {
         return NSAttributedString(string: string, attributes: attributes)
     }
 
-    public static func lineHeight(_ font: ResolvedFont) -> CGFloat { ceil(font.font.ascender) + ceil(-font.font.descender) }
+    public static func lineHeight(_ font: ResolvedFont) -> CGFloat { ascent(font) + descent(font) }
+    /// From the top of a line to the bottom of its capitals.
+    public static func ascent(_ font: ResolvedFont) -> CGFloat { original(font)?.ascent ?? ceil(font.font.ascender) }
+    private static func descent(_ font: ResolvedFont) -> CGFloat { original(font)?.descent ?? ceil(-font.font.descender) }
+    private static func original(_ font: ResolvedFont) -> PixelText.Original? { font.smooth ? nil : PixelText.original(font.font) }
 
     public static func width(_ text: NSAttributedString, font: ResolvedFont) -> CGFloat {
         if !font.smooth, let width = PixelText.width(text.string, font.font) { return CGFloat(width) }
@@ -127,7 +174,7 @@ public enum SkinText {
         guard !font.smooth, PixelText.width(text.string, font.font) != nil else { return false }
         let attributes = text.attributes(at: 0, effectiveRange: nil)
         let string = PixelText.shortened(text.string, font.font, to: Int(line.width))
-        guard let raster = PixelText.raster(string, font.font, slanted: attributes[.obliqueness] != nil) else { return false }
+        guard let raster = PixelText.raster(string, font.font, slanted: attributes[.obliqueness] != nil, greysEdges: font.greysEdges) else { return false }
         let spare = max(0, line.width - CGFloat(raster.width))
         let x = switch (attributes[.paragraphStyle] as? NSParagraphStyle)?.alignment {
         case .center: floor(spare / 2)

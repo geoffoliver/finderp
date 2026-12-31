@@ -39,6 +39,19 @@ final class IconBrush {
         brush.finish()
     }
 
+    /// Fills a shape with dots, one point wide at any size, and edges it with `line`.
+    static func dot(_ shape: CGPath, in rect: CGRect, line: NSColor, fill: NSColor) {
+        let size = Int(rect.width), unit = 32 / CGFloat(max(1, size))
+        func inside(_ x: Int, _ y: Int) -> Bool { shape.contains(CGPoint(x: (CGFloat(x) + 0.5) * unit, y: (CGFloat(y) + 0.5) * unit)) }
+        for y in 0..<size {
+            for x in 0..<size where inside(x, y) {
+                let isEdge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)
+                (isEdge || (x + 2 * (y % 2)) % 4 == 0 ? line : fill).setFill()
+                CGRect(x: rect.minX + CGFloat(x), y: rect.minY + CGFloat(y), width: 1, height: 1).fill()
+            }
+        }
+    }
+
     private init(_ context: CGContext, grid: Int?) {
         self.context = context
         self.grid = grid

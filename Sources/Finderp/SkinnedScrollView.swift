@@ -5,6 +5,8 @@ import FinderpSkin
 final class SkinnedScrollView: NSScrollView {
     init(document: NSView, look: SkinAppearance) {
         super.init(frame: .zero)
+        // Or its background can cover the window's edge.
+        clipsToBounds = true
         drawsBackground = true
         backgroundColor = look.skin.palette.content
         borderType = .noBorder
@@ -56,16 +58,18 @@ class SkinnedScroller: NSScroller, ActivityDependent {
 
     // MARK: Geometry
 
+    private var metrics: SkinMetrics { look.skin.metrics }
     private var length: CGFloat { isVertical ? bounds.height : bounds.width }
     private let arrow = ScrollerState.arrowLength
-    /// The arrows sit together at the far end. A bar too short for them has no track.
+    /// The track lies between the arrows, or before them if they sit together. A bar too short for them has no track.
     private var trackLength: CGFloat { max(0, length - 2 * arrow) }
+    private var trackStart: CGFloat { metrics.arrowsAtBothEnds ? arrow : 0 }
     private var canScroll: Bool { isEnabled && knobProportion > 0 && knobProportion < 0.9999 }
-    private var knobLength: CGFloat { max(min(14, trackLength), (trackLength * knobProportion).rounded()) }
+    private var knobLength: CGFloat { min(trackLength, metrics.knobLength ?? max(14, (trackLength * knobProportion).rounded())) }
 
     private var knob: Range<CGFloat>? {
         guard canScroll, trackLength > 20 else { return nil }
-        let start = ((trackLength - knobLength) * CGFloat(doubleValue)).rounded()
+        let start = trackStart + ((trackLength - knobLength) * CGFloat(doubleValue)).rounded()
         return start..<start + knobLength
     }
 
@@ -87,7 +91,8 @@ class SkinnedScroller: NSScroller, ActivityDependent {
         // A scroll bar is not inside what it scrolls, so enclosingScrollView is nil.
         guard canScroll, let view = superview as? NSScrollView else { return }
         let at = position(event)
-        if at >= length - 2 * arrow, at < length - arrow {
+        let back = metrics.arrowsAtBothEnds ? 0 : length - 2 * arrow
+        if at >= back, at < back + arrow {
             repeatWhilePressed(.back) { self.scroll(view, by: -self.line(view)) }
         } else if at >= length - arrow {
             repeatWhilePressed(.forward) { self.scroll(view, by: self.line(view)) }
@@ -113,7 +118,7 @@ class SkinnedScroller: NSScroller, ActivityDependent {
         while let next = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), next.type != .leftMouseUp {
             let room = trackLength - knobLength
             guard room > 0 else { continue }
-            let fraction = max(0, min(1, (position(next) - offset) / room))
+            let fraction = max(0, min(1, (position(next) - trackStart - offset) / room))
             scroll(view, to: fraction * range(view))
         }
     }

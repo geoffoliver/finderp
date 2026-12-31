@@ -10,13 +10,17 @@ extension Notification.Name {
 final class SkinAppearance {
     static let shared = SkinAppearance(defaults: .standard)
 
-    let skin: any Skin = PlatinumSkin()
+    static let skins: [any Skin] = [PlatinumSkin(), SystemSevenSkin()]
+
+    private(set) var skin: any Skin
     private let defaults: UserDefaults
     private var resolved: [FontRole: ResolvedFont] = [:]
     private var observers: [any NSObjectProtocol] = []
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
+        let chosen = defaults.string(forKey: "skin")
+        skin = Self.skins.first { $0.id == chosen } ?? Self.skins[0]
         // Picks up fonts installed or removed while running.
         let names = [NSFont.fontSetChangedNotification, Notification.Name(kCTFontManagerRegisteredFontsChangedNotification as String)]
         observers = names.map { name in
@@ -24,6 +28,13 @@ final class SkinAppearance {
                 MainActor.assumeIsolated { self?.changed() }
             }
         }
+    }
+
+    func choose(_ id: String) {
+        guard id != skin.id, let new = Self.skins.first(where: { $0.id == id }) else { return }
+        skin = new
+        defaults.set(id, forKey: "skin")
+        changed()
     }
 
     func font(_ role: FontRole) -> ResolvedFont {

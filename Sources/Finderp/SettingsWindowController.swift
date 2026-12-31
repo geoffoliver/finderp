@@ -10,7 +10,7 @@ final class SettingsWindowController: NSWindowController {
         let panes: [(String, String, NSViewController)] = [
             ("General", "gearshape", GeneralSettings(preferences)),
             ("Views", "square.grid.2x2", ViewSettings(preferences)),
-            ("Fonts", "textformat", FontSettings(look)),
+            ("Appearance", "paintbrush", AppearanceSettings(look)),
         ]
         for (title, symbol, pane) in panes {
             pane.title = title
@@ -201,8 +201,8 @@ final class ViewSettings: SettingsPane {
     @objc private func columnsChanged() { preferences.columns = Set(columns.filter { $0.1.state == .on }.map(\.0)) }
 }
 
-/// Fonts for the current skin.
-final class FontSettings: SettingsPane {
+/// The skin, and fonts for it.
+final class AppearanceSettings: SettingsPane {
     @MainActor private final class Row {
         let role: FontRole
         let family = NSPopUpButton(), size = NSPopUpButton()
@@ -212,6 +212,7 @@ final class FontSettings: SettingsPane {
     }
 
     private static let sizes = [9, 10, 11, 12, 13, 14, 16, 18, 24]
+    let skin = NSPopUpButton()
     private let look: SkinAppearance
     private let rows = FontRole.allCases.map { Row($0) }
     private var observer: (any NSObjectProtocol)?
@@ -224,6 +225,11 @@ final class FontSettings: SettingsPane {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     override func build() {
+        skin.addItems(withTitles: SkinAppearance.skins.map(\.name))
+        skin.target = self
+        skin.action = #selector(skinChosen)
+        skin.setAccessibilityLabel("Windows look like")
+        row("Windows look like:", [skin])
         for row in rows {
             for control in [row.family, row.size, row.smooth] as [NSControl] {
                 control.target = self
@@ -241,6 +247,7 @@ final class FontSettings: SettingsPane {
     }
 
     override func refresh() {
+        skin.selectItem(at: SkinAppearance.skins.firstIndex { $0.id == look.skin.id } ?? 0)
         let families = NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }
         for row in rows {
             let standard = look.skin.defaultFonts[row.role], choice = look.choice(for: row.role), current = choice ?? standard
@@ -264,6 +271,8 @@ final class FontSettings: SettingsPane {
             row.note.stringValue = font.isFallback ? "\(font.requested) isn’t installed. Using \(font.family ?? "the macOS system font")." : " "
         }
     }
+
+    @objc private func skinChosen() { look.choose(SkinAppearance.skins[skin.indexOfSelectedItem].id) }
 
     @objc private func changed(_ sender: NSControl) {
         guard let row = rows.first(where: { [$0.family, $0.size, $0.smooth].contains(sender) }) else { return }

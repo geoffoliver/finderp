@@ -6,7 +6,7 @@ tried it on 2026-12-30.** See [list-view.md](list-view.md).
 **Stage 2, managing files, is done; Geoff tried it all on 2026-12-30.** See
 [stage-2.md](stage-2.md). **Stage 3, disks and network shares, is built**, and 3c
 still needs trying with a real share. See [stage-3.md](stage-3.md). **Stage 4, settings and
-System 7, is under way.** See [stage-4.md](stage-4.md).
+System 7, is done.** See [stage-4.md](stage-4.md).
 Written 2026-12-29.
 
 ## What this is and why
@@ -320,8 +320,10 @@ single page on GitHub Pages, with screenshots, a list of features, and so on.
 Geoff asked for a retro design with something
 like Apple Garamond.
 
+- **Updating the page is part of finishing any piece of work** (Geoff, 2026-12-30): before the
+  commit, add what is new to the text, make the pictures again, and look at the page in a browser.
 - `site/index.html` is the whole page. Open it in a browser to see it. The two windows on it
-  can be dragged and collapsed.
+  can be dragged and collapsed, and buttons above them switch between the Mac OS 9 and System 7 pictures.
 - The typeface is EB Garamond narrowed by `scripts/make-site-font.py`, under the Open Font
   License. Apple Garamond itself is Apple's, so putting it in the repository is Geoff's to decide.
 - `FINDERP_SITE=$PWD/site/pictures scripts/test.sh --filter picturesForTheWebPage` makes the

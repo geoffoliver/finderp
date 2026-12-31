@@ -186,7 +186,7 @@ import Testing
         tree.reload()
         try await wait("still busy") { !tree.isBusy }
         #expect(tree.expandedFolders == saved)
-        #expect(tree.root.availableBytes == nil)
+        #expect(tree.root.space == nil)
         tree.stop()
     }
 

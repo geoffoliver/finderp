@@ -1,6 +1,16 @@
 import Foundation
 import Synchronization
 
+public struct DiskSpace: Equatable, Sendable {
+    public var available: Int64
+    public var used: Int64?
+
+    public init(available: Int64, used: Int64?) {
+        self.available = available
+        self.used = used
+    }
+}
+
 /// Reads a folder off the main thread, in batches, until finished or cancelled.
 ///
 /// Each reading has a thread of its own. A server that has stopped answering
@@ -59,14 +69,17 @@ public struct DirectoryLoader: Sendable {
         return all
     }
 
-    /// Free space on the disk holding `folder`.
-    public static func availableBytes(at folder: URL) async -> Int64? {
+    /// How full the disk holding `folder` is.
+    public static func space(at folder: URL) async -> DiskSpace? {
         await withCheckedContinuation { done in
             detach {
                 // A fresh URL avoids an earlier answer. Servers only give the second value.
-                let v = try? URL(fileURLWithPath: folder.path).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+                let v = try? URL(fileURLWithPath: folder.path).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey, .volumeTotalCapacityKey])
                 let important = v?.volumeAvailableCapacityForImportantUsage ?? 0
-                done.resume(returning: important > 0 ? important : v?.volumeAvailableCapacity.map(Int64.init))
+                let available = important > 0 ? important : v?.volumeAvailableCapacity.map(Int64.init)
+                done.resume(returning: available.map { free in
+                    DiskSpace(available: free, used: v?.volumeTotalCapacity.map { max(0, Int64($0) - free) })
+                })
             }
         }
     }

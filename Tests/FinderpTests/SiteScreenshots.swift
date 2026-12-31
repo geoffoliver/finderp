@@ -4,7 +4,7 @@ import Testing
 @testable import FinderpCore
 
 /// Looks active though the tests run in the background.
-private final class ActiveWindow: ClassicWindow {
+final class ActiveWindow: ClassicWindow {
     override var looksActive: Bool { true }
 }
 
@@ -37,7 +37,7 @@ extension WindowTests.FileCommandTests {
             pick(choose, in: c)
             try await Task.sleep(for: .milliseconds(1200))
             let view = try #require(c.window?.contentView)
-            find(FolderContainerView.self, in: view)?.availableBytes = 1_200_000_000
+            find(FolderContainerView.self, in: view)?.space = DiskSpace(available: 1_200_000_000, used: 2_900_000_000)
             view.layoutSubtreeIfNeeded()
             let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
             view.cacheDisplay(in: view.bounds, to: rep)
@@ -47,6 +47,9 @@ extension WindowTests.FileCommandTests {
         try await save("icons", .icons, CGSize(width: 470, height: 330), choose: ["Drawings"])
         try await save("list", .list, CGSize(width: 640, height: 330), expanded: ["Drawings", "Letters"], choose: ["Plan.pdf"])
         try await save("small", .smallIcons, CGSize(width: 440, height: 190))
+        look.choose("system7")
+        try await save("icons-system7", .icons, CGSize(width: 470, height: 330), choose: ["Drawings"])
+        try await save("list-system7", .list, CGSize(width: 640, height: 330), expanded: ["Drawings", "Letters"], choose: ["Plan.pdf"])
     }
 
     private func pick(_ names: [String], in c: FolderWindowController) {

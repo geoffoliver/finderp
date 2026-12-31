@@ -10,6 +10,8 @@ Finder. Personal project, macOS 15 or later. See
 Both use `/Applications/Xcode.app`. No fonts are bundled: Finderp uses the ones
 installed on your Mac, chosen in Settings.
 
+> There's some extras in the `fonts` folder to make the experience extra nice :-)
+
 ## Credits
 
 Inspired by [Classic Mac Finder](https://classicmacfinder.com) by Ben Szymanski.

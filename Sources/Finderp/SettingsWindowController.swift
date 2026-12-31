@@ -67,6 +67,8 @@ class SettingsPane: NSViewController {
 final class GeneralSettings: SettingsPane {
     private let preferences: Preferences
     let folder = NSPopUpButton()
+    let collapses = NSButton(checkboxWithTitle: "Collapses the window", target: nil, action: nil)
+    let extensions = NSButton(checkboxWithTitle: "Show all file name extensions", target: nil, action: nil)
     let springs = NSButton(checkboxWithTitle: "Open folders when dragging over them", target: nil, action: nil)
     let springDelay = NSSlider(value: 0.7, minValue: 0.2, maxValue: 2, target: nil, action: nil)
 
@@ -82,6 +84,12 @@ final class GeneralSettings: SettingsPane {
         folder.action = #selector(folderChosen)
         folder.setAccessibilityLabel("New windows show")
         row("New windows show:", [folder])
+        for box in [collapses, extensions] {
+            box.target = self
+            box.action = #selector(boxChanged)
+        }
+        row("Double-clicking a title bar:", [collapses])
+        row("File names:", [extensions])
         springs.target = self
         springs.action = #selector(springsChanged)
         springDelay.target = self
@@ -94,6 +102,8 @@ final class GeneralSettings: SettingsPane {
     }
 
     override func refresh() {
+        collapses.state = preferences.collapsesOnDoubleClick ? .on : .off
+        extensions.state = preferences.showsExtensions ? .on : .off
         springs.state = preferences.springsFolders ? .on : .off
         springDelay.doubleValue = preferences.springDelay
         springDelay.isEnabled = preferences.springsFolders
@@ -109,6 +119,11 @@ final class GeneralSettings: SettingsPane {
         folder.menu?.addItem(.separator())
         folder.menu?.addItem(withTitle: "Other…", action: nil, keyEquivalent: "")
         folder.selectItem(at: choices.firstIndex { $0.path == chosen.path } ?? 0)
+    }
+
+    @objc private func boxChanged() {
+        preferences.collapsesOnDoubleClick = collapses.state == .on
+        preferences.showsExtensions = extensions.state == .on
     }
 
     @objc private func springsChanged() {
@@ -133,6 +148,7 @@ final class GeneralSettings: SettingsPane {
 
 final class ViewSettings: SettingsPane {
     private let preferences: Preferences
+    let iconSize = NSPopUpButton()
     private lazy var tight = NSButton(radioButtonWithTitle: "Tight (more items)", target: self, action: #selector(spacingChanged))
     private lazy var wide = NSButton(radioButtonWithTitle: "Wide (neater arrangement)", target: self, action: #selector(spacingChanged))
     private lazy var relative = NSButton(checkboxWithTitle: "Use relative dates, such as “Today”", target: self, action: #selector(datesChanged))
@@ -146,6 +162,11 @@ final class ViewSettings: SettingsPane {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     override func build() {
+        iconSize.addItems(withTitles: Preferences.iconSizes.map(\.name))
+        iconSize.target = self
+        iconSize.action = #selector(sizeChanged)
+        iconSize.setAccessibilityLabel("Icon size")
+        row("Icon size:", [iconSize])
         row("Icon grid spacing:", [tight])
         row("", [wide])
         row("List views:", [relative])
@@ -153,6 +174,7 @@ final class ViewSettings: SettingsPane {
     }
 
     override func refresh() {
+        iconSize.selectItem(at: Preferences.iconSizes.firstIndex { $0.size == preferences.iconSize } ?? 0)
         tight.state = preferences.gridSpacing == .tight ? .on : .off
         wide.state = preferences.gridSpacing == .wide ? .on : .off
         relative.state = preferences.usesRelativeDates ? .on : .off
@@ -163,6 +185,7 @@ final class ViewSettings: SettingsPane {
         preferences.gridSpacing = sender == tight ? .tight : .wide
         refresh()
     }
+    @objc private func sizeChanged() { preferences.iconSize = Preferences.iconSizes[iconSize.indexOfSelectedItem].size }
     @objc private func datesChanged() { preferences.usesRelativeDates = relative.state == .on }
     @objc private func columnsChanged() { preferences.columns = Set(columns.filter { $0.1.state == .on }.map(\.0)) }
 }

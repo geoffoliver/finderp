@@ -27,6 +27,11 @@ public struct FileItem: Sendable, Hashable, Identifiable {
 
     public var id: URL { url }
     public var isPackage: Bool { kind == .package || kind == .application }
+    /// The name with its extension, even if macOS hides that. Folders have none.
+    public var fullName: String {
+        let ending = "." + url.pathExtension
+        return kind == .folder || ending == "." || name.lowercased().hasSuffix(ending.lowercased()) ? name : name + ending
+    }
     public var isEjectable: Bool { isVolume && url.standardizedFileURL.path != "/" }
     /// A file's size, or how much a disk holds.
     public var sizeToShow: Int64? { size ?? capacity }

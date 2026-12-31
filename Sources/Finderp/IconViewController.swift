@@ -52,7 +52,10 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
     }
 
     /// Spacing measured from Mac OS 9, stretched for larger fonts.
-    private var cellSize: CGSize { CGSize(width: preferences.gridSpacing == .wide ? 128 : 96, height: max(64, 51 + SkinText.lineHeight(look.font(.views)))) }
+    private var cellSize: CGSize {
+        let size = preferences.iconSize
+        return CGSize(width: size + (preferences.gridSpacing == .wide ? 96 : 64), height: max(size + 32, size + 19 + SkinText.lineHeight(look.font(.views))))
+    }
 
     var focusView: NSView { collection }
 
@@ -122,7 +125,7 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
     private func namePlace(_ url: URL) -> CGRect? {
         guard let index = items.firstIndex(where: { $0.url == url }) else { return nil }
         let cell = grid.grid.frame(at: index)
-        return CGRect(x: cell.minX, y: cell.minY + 36, width: cell.width, height: SkinText.lineHeight(look.font(.views)))
+        return CGRect(x: cell.minX, y: IconCellView.iconRect(preferences.iconSize, in: cell).maxY, width: cell.width, height: SkinText.lineHeight(look.font(.views)))
     }
 
     private func repositionRenaming() {
@@ -140,7 +143,7 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
     func iconFrame(for url: URL) -> CGRect? {
         guard let index = items.firstIndex(where: { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }),
               let cell = grid.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else { return nil }
-        return collection.onScreen(CGRect(x: floor(cell.midX) - 16, y: cell.minY + 4, width: 32, height: 32))
+        return collection.onScreen(IconCellView.iconRect(preferences.iconSize, in: cell))
     }
 
     func show(_ tree: FolderTree) {
@@ -165,7 +168,7 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
 
     func openFoldersChanged() {
         for case let cell as IconCell in collection.visibleItems() {
-            if let path = collection.indexPath(for: cell) { cell.show(items[path.item], look: look) }
+            if let path = collection.indexPath(for: cell) { cell.show(items[path.item], look: look, preferences: preferences) }
         }
     }
 
@@ -173,7 +176,7 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
 
     func collectionView(_ view: NSCollectionView, itemForRepresentedObjectAt path: IndexPath) -> NSCollectionViewItem {
         let cell = view.makeItem(withIdentifier: IconCell.identifier, for: path)
-        (cell as? IconCell)?.show(items[path.item], look: look)
+        (cell as? IconCell)?.show(items[path.item], look: look, preferences: preferences)
         (cell as? IconCell)?.hidesName = items[path.item].url == renamer.url
         (cell as? IconCell)?.isDropTarget = items[path.item].url == dropTarget
         return cell
@@ -352,7 +355,7 @@ final class IconCell: NSCollectionViewItem {
         set { face?.isDropTarget = newValue }
     }
 
-    func show(_ item: FileItem, look: SkinAppearance) { face?.show(item, look: look) }
+    func show(_ item: FileItem, look: SkinAppearance, preferences: Preferences) { face?.show(item, look: look, preferences: preferences) }
 
     func isName(at point: CGPoint, in view: NSView) -> Bool { face.map { $0.isName(at: $0.convert(point, from: view)) } ?? false }
 
@@ -373,6 +376,8 @@ final class IconCellView: NSView {
     private var item: FileItem?
     private var look: SkinAppearance?
     private var icon: NSImage?
+    private var iconSize: CGFloat = 32
+    private var name = ""
     /// True while the name is being edited on top.
     var hidesName = false { didSet { if hidesName != oldValue { needsDisplay = true } } }
     /// True while a drag is held over this folder.
@@ -387,26 +392,30 @@ final class IconCellView: NSView {
 
     override var isFlipped: Bool { true }
 
-    func show(_ item: FileItem, look: SkinAppearance) {
+    func show(_ item: FileItem, look: SkinAppearance, preferences: Preferences) {
         self.item = item
         self.look = look
-        icon = IconStore.shared.icon(for: item, size: 32, skin: look.skin) { [weak self] image in
+        iconSize = preferences.iconSize
+        name = preferences.name(of: item)
+        icon = IconStore.shared.icon(for: item, size: iconSize, skin: look.skin) { [weak self] image in
             guard self?.item?.url == item.url else { return }
             self?.icon = image
             self?.needsDisplay = true
         }
-        toolTip = item.name
+        toolTip = name
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        setAccessibilityLabel(item.name)
+        setAccessibilityLabel(name)
         needsDisplay = true
     }
 
-    private var iconRect: CGRect { CGRect(x: floor(bounds.midX) - 16, y: 4, width: 32, height: 32) }
+    /// Where the icon goes in its space in the grid. The name is just below.
+    static func iconRect(_ size: CGFloat, in cell: CGRect) -> CGRect { CGRect(x: floor(cell.midX) - size / 2, y: cell.minY + 4, width: size, height: size) }
+    private var iconRect: CGRect { Self.iconRect(iconSize, in: bounds) }
 
     private func label(_ item: FileItem, _ look: SkinAppearance) -> (text: NSAttributedString, rect: CGRect) {
         let p = look.skin.palette, font = look.font(.views)
-        let text = SkinText.attributed(item.name, font: font, color: isMarked ? p.selectedText : p.text, alignment: .center, slanted: item.isAlias)
+        let text = SkinText.attributed(name, font: font, color: isMarked ? p.selectedText : p.text, alignment: .center, slanted: item.isAlias)
         let width = min(bounds.width - 4, SkinText.width(text, font: font) + 4)
         return (text, CGRect(x: floor(bounds.midX - width / 2), y: iconRect.maxY, width: width, height: SkinText.lineHeight(font)))
     }

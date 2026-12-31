@@ -4,8 +4,9 @@ Status: **approved by Geoff 2026-12-29.** Stage 1 and the Mac OS 9 look are done
 **Stage 1b, folder expansion and the list view's look, is done; Geoff
 tried it on 2026-12-30.** See [list-view.md](list-view.md).
 **Stage 2, managing files, is done; Geoff tried it all on 2026-12-30.** See
-[stage-2.md](stage-2.md). **Stage 3, disks and network shares, is under way.** See
-[stage-3.md](stage-3.md).
+[stage-2.md](stage-2.md). **Stage 3, disks and network shares, is built**, and 3c
+still needs trying with a real share. See [stage-3.md](stage-3.md). **Stage 4, settings and
+System 7, is under way.** See [stage-4.md](stage-4.md).
 Written 2026-12-29.
 
 ## What this is and why
@@ -31,7 +32,8 @@ into its views, so we chose a new codebase over extending it.
 - Replacing Apple's Finder process or the desktop. Finder keeps running, and
   "Show in Finder" in other apps will normally still open it.
 - Reskinning other apps, Open/Save dialogs, or the system menu bar.
-- Distribution of any kind. This is a personal app for Geoff only. It is
+- The App Store. This began as a personal app for Geoff only; a web page and
+  releases on GitHub are now planned for later (Geoff, 2026-12-30). It is
   unsandboxed because it needs broad file access.
 
 ### What would make this a failure
@@ -69,7 +71,7 @@ Claude proposed these and Geoff did not object. They are easy to revisit.
 ## Architecture
 
 A Swift package, which opens directly in Xcode, plus a script that assembles
-and signs `Finderp.app`. No third-party dependencies.
+and signs `Finderp.app`. No third-party dependencies, except Sparkle later.
 
 | Target | Responsibility | Must not |
 |---|---|---|
@@ -279,6 +281,36 @@ and 9, and shown in [popup-windows.png](reference/popup-windows.png):
   It should show the drag to the bottom, opening and closing, and files dragged over a tab.
 - To decide: how it shares the bottom of the screen with the Dock.
 
+### Icons redrawn from the originals
+
+Geoff wants icons closer to the originals, at larger sizes too, committed and shipped with
+the app, and no copyrighted icons in the public repository (2026-12-30).
+
+- The originals were extracted on 2026-12-30 from Geoff's Mac OS copy in SheepShaver to
+  `~/Downloads/macos8-icons`, outside the repository: pictures by resource ID, numbered
+  contact sheets, and the script that made them. They are for reference only.
+- Scaled-up copies are still Apple's artwork, so they stay out too. What gets committed is
+  drawn fresh in code, as `PlatinumSkin` does now, not traced or converted from their pixels.
+- Geoff chose which to redraw and how on 2026-12-30. That is piece 4b of
+  [stage-4.md](stage-4.md).
+
+### Nice to have: dark mode
+
+Suggested by Geoff, 2026-12-30. The classic Mac OS had no dark mode, so the colours are
+ours to invent. Best done after the System 7 skin, once two skins have shown what a
+skin needs to be able to change.
+
+- A dark version belongs to a skin: same shapes and measurements, different colours.
+  `PlatinumSkin` has many colours inside its drawing code, which would first move to a
+  set of colours that can be swapped. The light one must stay as measured, and
+  `PlatinumSkinTests` holds it to that.
+- A setting: Light, Dark, or the same as the Mac. Open windows change at once.
+- Today `ClassicWindow` is fixed to the light appearance, and `NameEditor` always draws
+  black on white. Both would follow the setting.
+- To look at with care: labels over dark rows, icons with dark outlines, the hard window
+  shadow, and dimmed or selected items.
+- Choose the colours with Geoff from pictures before building it.
+
 ### Later: a web page
 
 Asked for by Geoff, 2026-12-30, in case other people want to play with Finderp. A
@@ -286,10 +318,35 @@ single page on GitHub Pages, with screenshots, a list of features, and so on.
 
 - Take screenshots of single windows showing sample folders, never Geoff's own files.
 - Include the credits from the README.
-- To settle with Geoff first: whether the repository becomes public, its licence, and
+- The repository is already public. To settle with Geoff first: its licence, and
   whether to offer a download. An app from a web page needs a Developer ID signature
   and Apple's notarization to open without warnings. Otherwise people build it themselves.
 - Publish nothing until Geoff says so.
+
+### Later: builds on GitHub and updates with Sparkle
+
+Asked for by Geoff, 2026-12-30. GitHub builds the releases, and Finderp updates
+itself from them with Sparkle. Builds come first, because Sparkle needs releases to read.
+
+1. **Tests and builds on GitHub Actions.** Run `scripts/test.sh` on each push, and build
+   the app. Some tests need a screen, disk images or fonts that GitHub's Macs may lack, so
+   expect to sort those out.
+2. **Releases.** A version tag builds, signs, notarizes and attaches a zipped app to a
+   GitHub release. The version in `Info.plist` comes from the tag.
+3. **Sparkle.** Check for Updates… in the Finderp menu, and a setting for automatic
+   checks. Sparkle reads a list of versions (an "appcast"), not GitHub's releases page, so
+   the release build also makes that file and publishes it with the release.
+
+- Sparkle would be Finderp's first third-party dependency, an exception Geoff asked for.
+  `build-app.sh` must then put its framework inside the app and sign it.
+- Sparkle's private signing key, the Developer ID certificate and Apple's notarization
+  password live in GitHub's secrets, never in the repository. Keep a copy of Sparkle's key
+  elsewhere, because installed copies trust only updates signed with it.
+- The repository is already public (checked 2026-12-30), so Sparkle can read its releases
+  without a token.
+- Geoff has a paid Apple developer membership (2026-12-30), so releases can be signed with
+  a Developer ID certificate and notarized. Whether that certificate exists yet is not checked.
+- Updating must not interrupt a copy: quitting to update goes through the same check as Quit.
 
 ## Matching Mac OS 9
 

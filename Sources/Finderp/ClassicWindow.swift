@@ -16,6 +16,8 @@ class ClassicWindow: NSWindow {
     /// The small icon beside the title, and the menu for Command-clicking it.
     var titleIcon: NSImage? { didSet { frameView.needsDisplay = true } }
     var titleMenu: (() -> NSMenu)?
+    /// Whether double-clicking the title bar collapses the window.
+    var collapsesOnDoubleClick: () -> Bool = { true }
     weak var undoHandler: (any WindowUndoHandler)?
     var looksActive: Bool { isMainWindow || isKeyWindow }
 
@@ -317,7 +319,7 @@ final class ClassicFrameView: NSView {
         if event.modifierFlags.contains(.command) {
             showTitleMenu(at: point)
         } else if event.clickCount == 2 {
-            window.toggleShade(nil)
+            if window.collapsesOnDoubleClick() { window.toggleShade(nil) }
         } else {
             window.performDrag(with: event)
         }

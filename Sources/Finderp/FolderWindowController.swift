@@ -70,6 +70,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             if classicWindow?.isShaded == true { content.renamer.end(commit: true) }
             stateChanged()
         }
+        window.collapsesOnDoubleClick = { [preferences] in preferences.collapsesOnDoubleClick }
         window.undoHandler = self
         container.onRetry = { [weak self] in self?.tree.retry() }
         drop.canReceive = { [weak self] in self?.canReceive ?? false }

@@ -34,6 +34,26 @@ final class Preferences {
         get { defaults.bool(forKey: "showsHiddenFiles") }
         set { set(newValue, "showsHiddenFiles") }
     }
+    /// Shows every file's extension, including those macOS hides.
+    var showsExtensions: Bool {
+        get { defaults.bool(forKey: "showsExtensions") }
+        set { set(newValue, "showsExtensions") }
+    }
+    func name(of item: FileItem) -> String { showsExtensions ? item.fullName : item.name }
+    /// Whether double-clicking a title bar collapses the window.
+    var collapsesOnDoubleClick: Bool {
+        get { defaults.object(forKey: "collapsesOnDoubleClick") as? Bool ?? true }
+        set { set(newValue, "collapsesOnDoubleClick") }
+    }
+    /// In icon views, in points. Multiples of 32 keep the skin's icons crisp.
+    static let iconSizes: [(name: String, size: CGFloat)] = [("Standard", 32), ("Large", 64), ("Extra Large", 128)]
+    var iconSize: CGFloat {
+        get {
+            let saved = defaults.double(forKey: "iconSize")
+            return Self.iconSizes.contains { $0.size == saved } ? saved : 32
+        }
+        set { set(Double(newValue), "iconSize") }
+    }
     /// Whether folders open when a drag is held over them.
     var springsFolders: Bool {
         get { defaults.object(forKey: "springsFolders") as? Bool ?? true }

@@ -248,7 +248,7 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
         let name = table.column(withIdentifier: NSUserInterfaceItemIdentifier(SortKey.name.rawValue))
         table.enumerateAvailableRowViews { _, row in
             guard let node = table.node(at: row), node.item?.kind == .folder else { return }
-            (table.view(atColumn: name, row: row, makeIfNecessary: false) as? ListCellView)?.show(node, key: .name, look: look, relativeDates: false)
+            (table.view(atColumn: name, row: row, makeIfNecessary: false) as? ListCellView)?.show(node, key: .name, look: look, preferences: preferences)
         }
     }
 
@@ -274,7 +274,7 @@ final class ListViewController: NSViewController, FolderContent, NSOutlineViewDa
         let id = column?.identifier ?? NSUserInterfaceItemIdentifier("note")
         let cell = view.makeView(withIdentifier: id, owner: nil) as? ListCellView ?? ListCellView()
         cell.identifier = id
-        cell.show(node, key: SortKey(rawValue: id.rawValue) ?? .name, look: look, relativeDates: preferences.usesRelativeDates)
+        cell.show(node, key: SortKey(rawValue: id.rawValue) ?? .name, look: look, preferences: preferences)
         cell.hidesName = id.rawValue == SortKey.name.rawValue && isRenamed(node)
         cell.isDropTarget = id.rawValue == SortKey.name.rawValue && isDropTarget(node)
         return cell
@@ -527,7 +527,7 @@ final class ListCellView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? { superview?.menu(for: event) }
 
-    func show(_ node: FolderTree.Node, key: SortKey, look: SkinAppearance, relativeDates: Bool) {
+    func show(_ node: FolderTree.Node, key: SortKey, look: SkinAppearance, preferences: Preferences) {
         self.node = node
         self.key = key
         self.look = look
@@ -536,7 +536,7 @@ final class ListCellView: NSView {
         case (nil, _):
             text = switch node.note { case .failed(let message): message; default: "Loading…" }
         case (let item?, .name):
-            text = item.name
+            text = preferences.name(of: item)
             icon = IconStore.shared.icon(for: item, size: 16, skin: look.skin) { [weak self] image in
                 guard self?.node?.item?.url == item.url else { return }
                 self?.icon = image
@@ -544,8 +544,8 @@ final class ListCellView: NSView {
             }
         case (let item?, .size): text = item.sizeToShow.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "—"
         case (let item?, .kind): text = item.kindDescription
-        case (let item?, .modified): text = Self.string(item.modified, relative: relativeDates)
-        case (let item?, .created): text = Self.string(item.created, relative: relativeDates)
+        case (let item?, .modified): text = Self.string(item.modified, relative: preferences.usesRelativeDates)
+        case (let item?, .created): text = Self.string(item.created, relative: preferences.usesRelativeDates)
         }
         toolTip = key == .name ? text : nil
         setAccessibilityElement(true)

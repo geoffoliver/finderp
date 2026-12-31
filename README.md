@@ -13,3 +13,5 @@ installed on your Mac, chosen in Settings.
 
 Inspired by [Classic Mac Finder](https://classicmacfinder.com) by Ben Szymanski.
 None of its code or artwork is used.
+
+The app icon is by [exkpwn](https://macosicons.com/u/exkpwn).

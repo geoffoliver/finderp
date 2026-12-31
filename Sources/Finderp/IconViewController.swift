@@ -2,6 +2,45 @@ import AppKit
 import FinderpCore
 import FinderpSkin
 
+/// Where one folder's icons are, shared by its window and its icon view.
+@MainActor
+final class IconDesk {
+    let folder: URL
+    var places: IconPlaces
+    /// Old names of renamed items, until the folder has been read again.
+    private var leaving: Set<String> = []
+
+    init(folder: URL, places: IconPlaces) {
+        self.folder = folder
+        self.places = places
+    }
+
+    /// What an item's place is kept under. The Trash also shows items from other folders.
+    func name(of url: URL) -> String { holds(url) ? url.lastPathComponent : Self.path(url) }
+
+    /// Keeps the place of an item that is renamed, but not of one that leaves.
+    func relocate(_ old: URL, to new: URL) {
+        guard holds(old), holds(new) else { return }
+        places.rename(name(of: old), to: name(of: new))
+        leaving.insert(name(of: old))
+        leaving.remove(name(of: new))
+    }
+
+    /// Forgets old names, so that new items with those names do not take their places.
+    func forgetRenamed(showing items: [FileItem]) {
+        guard !leaving.isEmpty else { return }
+        for name in leaving.subtracting(items.map { self.name(of: $0.url) }) {
+            places.forget(name)
+            leaving.remove(name)
+        }
+    }
+
+    private func holds(_ url: URL) -> Bool { (Self.path(url) as NSString).deletingLastPathComponent == Self.path(folder) }
+
+    /// Foundation leaves out "/private" only while the item exists, and looks at the disk to find out.
+    static func path(_ url: URL) -> String { url.path.hasPrefix("/private/") ? String(url.path.dropFirst("/private".count)) : url.path }
+}
+
 final class IconViewController: NSViewController, FolderContent, NSCollectionViewDataSource, NSCollectionViewDelegate {
     var onOpen: (([FileItem]) -> Void)?
     var onSelectionChange: (() -> Void)?
@@ -13,8 +52,18 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
     private let collection = IconCollectionView()
     private let grid = IconGridLayout()
     private var items: [FileItem] = []
+    /// What the items' places are kept under, in the same order.
+    private var placeNames: [String] = []
+    /// Places are not kept until everything has been read.
+    private var isLoaded = false
+    private let isSmall: Bool
+    private let desk: IconDesk
+    /// Called when icons have been given new places, which should be saved.
+    var onPlacesChange: (() -> Void)?
 
-    init(look: SkinAppearance, preferences: Preferences) {
+    init(look: SkinAppearance, preferences: Preferences, isSmall: Bool, desk: IconDesk) {
+        self.isSmall = isSmall
+        self.desk = desk
         self.look = look
         self.preferences = preferences
         renamer = Renamer(look: look)
@@ -47,20 +96,91 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
         // The folder may have changed while the button was down.
         collection.nameClicked = { [weak self] in if let self, items.indices.contains($0) { renamer.nameClicked(items[$0].url) } }
         renamer.onChange = { [weak self] in self?.markRenamed() }
+        collection.canPlace = { [weak self] in self?.canPlace(over: $0) ?? false }
+        collection.place = { [weak self] in self?.moveDragged(by: $0) }
+        grid.places = { [weak self] in self?.places(width: $0) }
         grid.cell = cellSize
         view = SkinnedScrollView(document: collection, look: look)
     }
 
     /// Spacing measured from Mac OS 9, stretched for larger fonts.
     private var cellSize: CGSize {
-        let size = preferences.iconSize
+        let size = iconSize
+        // Not measured: there is no capture of Mac OS 9's small icons yet.
+        if isSmall { return CGSize(width: preferences.gridSpacing == .wide ? 192 : 160, height: max(preferences.gridSpacing == .wide ? 24 : 18, SkinText.lineHeight(look.font(.views)) + 4)) }
         return CGSize(width: size + (preferences.gridSpacing == .wide ? 96 : 64), height: max(size + 32, size + 19 + SkinText.lineHeight(look.font(.views))))
     }
 
+    private var iconSize: CGFloat { isSmall ? 16 : preferences.iconSize }
+
     var focusView: NSView { collection }
 
+    // MARK: Places
+
+    /// Where each icon goes, or nil if they are kept in rows.
+    private func places(width: CGFloat) -> [CGPoint]? {
+        guard desk.places.arrangement != .sorted else { return nil }
+        let columns = max(1, Int(width / grid.cell.width))
+        // New icons fill the window, so wait until its width is known too.
+        guard isLoaded, width >= grid.cell.width else {
+            var draft = desk.places
+            return draft.settle(placeNames, columns: columns)
+        }
+        let before = desk.places, settled = desk.places.settle(placeNames, columns: columns)
+        if desk.places != before { onPlacesChange?() }
+        return settled
+    }
+
+    func placesChanged() {
+        grid.invalidateLayout()
+        collection.layoutSubtreeIfNeeded()
+        repositionRenaming()
+    }
+
+    func cleanUp() {
+        desk.places.cleanUp(placeNames)
+        placesChanged()
+    }
+
+    /// Puts icons in rows once, without keeping them there.
+    func arrange(by sort: FolderSort) {
+        let columns = IconGrid(cell: grid.cell, inset: grid.inset, width: grid.grid.width, count: 0).columns
+        desk.places.arrange(sort.sorted(items).map { desk.name(of: $0.url) }, columns: columns)
+        placesChanged()
+    }
+
+    /// Where something is being dropped, in this view.
+    var dropPoint: CGPoint? { collection.dropPoint }
+
+    /// Puts new items where they were dropped, even if they have not been read yet.
+    func put(_ urls: [URL], at point: CGPoint) {
+        guard desk.places.arrangement != .sorted, !urls.isEmpty else { return }
+        let place = CGPoint(x: (point.x - grid.inset) / grid.cell.width - 0.5, y: (point.y - grid.inset) / grid.cell.height - 0.5)
+        desk.places.put(urls.map(desk.name), at: place, among: placeNames)
+        placesChanged()
+        onPlacesChange?()
+    }
+
+    /// Whether the icons being dragged from here can be put down over `item`.
+    private func canPlace(over item: FileItem?) -> Bool {
+        guard desk.places.arrangement != .sorted, !dragged.isEmpty else { return false }
+        guard let item, item.kind == .folder, !item.isAlias else { return true }
+        // A folder can be moved a little without leaving itself.
+        return dragged.contains { IconDesk.path($0) == IconDesk.path(item.url) }
+    }
+
+    private func moveDragged(by distance: CGVector) {
+        desk.places.move(dragged.map(desk.name), by: CGVector(dx: distance.dx / grid.cell.width, dy: distance.dy / grid.cell.height), among: placeNames)
+        placesChanged()
+        onPlacesChange?()
+    }
+
     var idealSize: CGSize {
-        let bar = look.skin.metrics.scrollerWidth, columns = min(5, max(1, items.count))
+        let bar = look.skin.metrics.scrollerWidth, columns = min(isSmall ? 3 : 5, max(1, items.count))
+        if let points = grid.points, !points.isEmpty {
+            let size = IconGrid(cell: grid.cell, inset: grid.inset, width: 0, places: points).contentSize
+            return CGSize(width: size.width + bar, height: size.height + bar)
+        }
         let g = IconGrid(cell: grid.cell, inset: grid.inset, width: CGFloat(columns) * grid.cell.width + 2 * grid.inset, count: items.count)
         return CGSize(width: g.contentSize.width + bar, height: g.contentSize.height + bar)
     }
@@ -119,13 +239,15 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
 
     func beginRenaming(_ url: URL, typed: String?) {
         collection.layoutSubtreeIfNeeded()
-        if let place = namePlace(url) { renamer.begin(url, typed: typed, in: collection, centered: true, place: place) }
+        if let place = namePlace(url) { renamer.begin(url, typed: typed, in: collection, centered: !isSmall, place: place) }
     }
 
     private func namePlace(_ url: URL) -> CGRect? {
         guard let index = items.firstIndex(where: { $0.url == url }) else { return nil }
         let cell = grid.grid.frame(at: index)
-        return CGRect(x: cell.minX, y: IconCellView.iconRect(preferences.iconSize, in: cell).maxY, width: cell.width, height: SkinText.lineHeight(look.font(.views)))
+        let space = IconCellView.nameSpace(iconSize, isSmall: isSmall, height: SkinText.lineHeight(look.font(.views)), in: cell)
+        // Text starts 2 points into its space.
+        return isSmall ? space.offsetBy(dx: 2, dy: 0) : space
     }
 
     private func repositionRenaming() {
@@ -143,15 +265,20 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
     func iconFrame(for url: URL) -> CGRect? {
         guard let index = items.firstIndex(where: { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }),
               let cell = grid.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else { return nil }
-        return collection.onScreen(IconCellView.iconRect(preferences.iconSize, in: cell))
+        return collection.onScreen(IconCellView.iconRect(iconSize, isSmall: isSmall, in: cell))
     }
 
     func show(_ tree: FolderTree) {
         _ = view
-        let new = tree.root.items
-        guard new != items else { return }
+        let new = tree.root.items, wasLoaded = isLoaded
+        isLoaded = tree.root.phase == .loaded
+        guard new != items else {
+            if isLoaded, !wasLoaded { grid.invalidateLayout() }
+            return
+        }
         let selection = selectedURLs
         items = new
+        placeNames = new.map { desk.name(of: $0.url) }
         collection.reloadData()
         selectedURLs = selection
         repositionRenaming()
@@ -168,15 +295,17 @@ final class IconViewController: NSViewController, FolderContent, NSCollectionVie
 
     func openFoldersChanged() {
         for case let cell as IconCell in collection.visibleItems() {
-            if let path = collection.indexPath(for: cell) { cell.show(items[path.item], look: look, preferences: preferences) }
+            if let path = collection.indexPath(for: cell) { show(items[path.item], in: cell) }
         }
     }
+
+    private func show(_ item: FileItem, in cell: IconCell) { cell.show(item, look: look, name: preferences.name(of: item), size: iconSize, isSmall: isSmall) }
 
     func collectionView(_ view: NSCollectionView, numberOfItemsInSection section: Int) -> Int { items.count }
 
     func collectionView(_ view: NSCollectionView, itemForRepresentedObjectAt path: IndexPath) -> NSCollectionViewItem {
         let cell = view.makeItem(withIdentifier: IconCell.identifier, for: path)
-        (cell as? IconCell)?.show(items[path.item], look: look, preferences: preferences)
+        if let cell = cell as? IconCell { show(items[path.item], in: cell) }
         (cell as? IconCell)?.hidesName = items[path.item].url == renamer.url
         (cell as? IconCell)?.isDropTarget = items[path.item].url == dropTarget
         return cell
@@ -193,6 +322,13 @@ final class IconCollectionView: NSCollectionView {
     var nameClicked: (Int) -> Void = { _ in }
     var drop: () -> DropHandler? = { nil }
     var itemAt: (Int) -> FileItem? = { _ in nil }
+    /// Whether icons dragged from here can be put down over an item, or over nothing.
+    var canPlace: (FileItem?) -> Bool = { _ in false }
+    var place: (CGVector) -> Void = { _ in }
+    /// Where the mouse went down, which is where a drag starts from.
+    var pressed = CGPoint.zero
+    /// Set while something is being dropped.
+    private(set) var dropPoint: CGPoint?
     /// Set when the press being tracked turns into a drag of items.
     var didDrag = false
     /// Replaced in tests, which AppKit's mouse tracking would end.
@@ -202,6 +338,20 @@ final class IconCollectionView: NSCollectionView {
     private var typeSelect = TypeSelect()
     private var lastTyped = -TimeInterval.infinity
     private var lead: Int?
+
+    /// AppKit makes this only as wide as the window, but icons can be put further right.
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(CGSize(width: neededWidth ?? size.width, height: size.height))
+    }
+    override func layout() {
+        super.layout()
+        // The layout may have changed since the size was last set.
+        if let neededWidth, frame.width != neededWidth { super.setFrameSize(CGSize(width: neededWidth, height: frame.height)) }
+    }
+    private var neededWidth: CGFloat? {
+        guard let visible = enclosingScrollView?.contentSize.width, let layout = collectionViewLayout else { return nil }
+        return max(visible, layout.collectionViewContentSize.width)
+    }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         willClick()
@@ -227,6 +377,7 @@ final class IconCollectionView: NSCollectionView {
         didDrag = false
         willClick()
         let point = convert(event.locationInWindow, from: nil), clicked = indexPathForItem(at: point)
+        pressed = point
         let isOnName = clicked.flatMap { item(at: $0) as? IconCell }?.isName(at: point, in: self) ?? false
         let wasChosen = event.isPlainClick && isOnName && selectionIndexPaths == clicked.map { [$0] }
         if let track { track(event) } else { super.mouseDown(with: event) }
@@ -302,25 +453,42 @@ final class IconCollectionView: NSCollectionView {
 
     private func item(under info: any NSDraggingInfo) -> FileItem? { path(at: convert(info.draggingLocation, from: nil)).flatMap { itemAt($0.item) } }
 
-    override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation { drop()?.entered(info, over: item(under: info), in: self) ?? [] }
-    override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation { drop()?.updated(info, over: item(under: info), in: self) ?? [] }
+    override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation { orPlace(info, drop()?.entered(info, over: item(under: info), in: self) ?? []) }
+    override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation { orPlace(info, drop()?.updated(info, over: item(under: info), in: self) ?? []) }
     override func draggingExited(_ info: (any NSDraggingInfo)?) { drop()?.exited() }
     override func draggingEnded(_ info: any NSDraggingInfo) { drop()?.exited() }
     override func prepareForDragOperation(_ info: any NSDraggingInfo) -> Bool { true }
-    override func performDragOperation(_ info: any NSDraggingInfo) -> Bool { drop()?.perform(info, over: item(under: info)) ?? false }
+    override func performDragOperation(_ info: any NSDraggingInfo) -> Bool {
+        let point = convert(info.draggingLocation, from: nil)
+        dropPoint = point
+        defer { dropPoint = nil }
+        if drop()?.perform(info, over: item(under: info)) ?? false { return true }
+        guard !orPlace(info, []).isEmpty else { return false }
+        place(CGVector(dx: point.x - pressed.x, dy: point.y - pressed.y))
+        return true
+    }
+    /// If nothing would happen to the files, their icons may still be moved.
+    private func orPlace(_ info: any NSDraggingInfo, _ operation: NSDragOperation) -> NSDragOperation {
+        guard operation.isEmpty, canPlace(item(under: info)) else { return operation }
+        return [.move, .generic].first(where: info.draggingSourceOperationMask.contains) ?? []
+    }
     override func concludeDragOperation(_ info: (any NSDraggingInfo)?) {}
 }
 
 final class IconGridLayout: NSCollectionViewLayout {
     var cell = CGSize(width: 128, height: 64)
     let inset: CGFloat = 0
+    /// Gives each icon's place for a width, or nil to keep them in rows.
+    var places: (CGFloat) -> [CGPoint]? = { _ in nil }
+    private(set) var points: [CGPoint]?
     private(set) var grid = IconGrid(cell: CGSize(width: 128, height: 64), inset: 0, width: 100, count: 0)
 
     override func prepare() {
         guard let collectionView else { return }
         let width = collectionView.enclosingScrollView?.contentSize.width ?? collectionView.bounds.width
         let count = collectionView.numberOfSections > 0 ? collectionView.numberOfItems(inSection: 0) : 0
-        grid = IconGrid(cell: cell, inset: inset, width: width, count: count)
+        points = places(width).flatMap { $0.count == count ? $0 : nil }
+        grid = points.map { IconGrid(cell: cell, inset: inset, width: width, places: $0) } ?? IconGrid(cell: cell, inset: inset, width: width, count: count)
     }
 
     override var collectionViewContentSize: NSSize { grid.contentSize }
@@ -355,7 +523,7 @@ final class IconCell: NSCollectionViewItem {
         set { face?.isDropTarget = newValue }
     }
 
-    func show(_ item: FileItem, look: SkinAppearance, preferences: Preferences) { face?.show(item, look: look, preferences: preferences) }
+    func show(_ item: FileItem, look: SkinAppearance, name: String, size: CGFloat, isSmall: Bool) { face?.show(item, look: look, name: name, size: size, isSmall: isSmall) }
 
     func isName(at point: CGPoint, in view: NSView) -> Bool { face.map { $0.isName(at: $0.convert(point, from: view)) } ?? false }
 
@@ -377,6 +545,8 @@ final class IconCellView: NSView {
     private var look: SkinAppearance?
     private var icon: NSImage?
     private var iconSize: CGFloat = 32
+    /// The name goes beside a small icon, and below others.
+    private var isSmall = false
     private var name = ""
     /// True while the name is being edited on top.
     var hidesName = false { didSet { if hidesName != oldValue { needsDisplay = true } } }
@@ -392,11 +562,12 @@ final class IconCellView: NSView {
 
     override var isFlipped: Bool { true }
 
-    func show(_ item: FileItem, look: SkinAppearance, preferences: Preferences) {
+    func show(_ item: FileItem, look: SkinAppearance, name: String, size: CGFloat, isSmall: Bool) {
         self.item = item
         self.look = look
-        iconSize = preferences.iconSize
-        name = preferences.name(of: item)
+        self.name = name
+        self.isSmall = isSmall
+        iconSize = size
         icon = IconStore.shared.icon(for: item, size: iconSize, skin: look.skin) { [weak self] image in
             guard self?.item?.url == item.url else { return }
             self?.icon = image
@@ -409,15 +580,24 @@ final class IconCellView: NSView {
         needsDisplay = true
     }
 
-    /// Where the icon goes in its space in the grid. The name is just below.
-    static func iconRect(_ size: CGFloat, in cell: CGRect) -> CGRect { CGRect(x: floor(cell.midX) - size / 2, y: cell.minY + 4, width: size, height: size) }
-    private var iconRect: CGRect { Self.iconRect(iconSize, in: bounds) }
+    /// Where the icon goes in its space in the grid.
+    static func iconRect(_ size: CGFloat, isSmall: Bool, in cell: CGRect) -> CGRect {
+        CGRect(x: isSmall ? cell.minX + 4 : floor(cell.midX) - size / 2, y: isSmall ? floor(cell.midY - size / 2) : cell.minY + 4, width: size, height: size)
+    }
+    /// The room for the name.
+    static func nameSpace(_ size: CGFloat, isSmall: Bool, height: CGFloat, in cell: CGRect) -> CGRect {
+        let icon = iconRect(size, isSmall: isSmall, in: cell)
+        return isSmall ? CGRect(x: icon.maxX + 2, y: floor(cell.midY - height / 2), width: cell.maxX - icon.maxX - 4, height: height)
+            : CGRect(x: cell.minX, y: icon.maxY, width: cell.width, height: height)
+    }
+    private var iconRect: CGRect { Self.iconRect(iconSize, isSmall: isSmall, in: bounds) }
 
     private func label(_ item: FileItem, _ look: SkinAppearance) -> (text: NSAttributedString, rect: CGRect) {
         let p = look.skin.palette, font = look.font(.views)
-        let text = SkinText.attributed(name, font: font, color: isMarked ? p.selectedText : p.text, alignment: .center, slanted: item.isAlias)
-        let width = min(bounds.width - 4, SkinText.width(text, font: font) + 4)
-        return (text, CGRect(x: floor(bounds.midX - width / 2), y: iconRect.maxY, width: width, height: SkinText.lineHeight(font)))
+        let text = SkinText.attributed(name, font: font, color: isMarked ? p.selectedText : p.text, alignment: isSmall ? .left : .center, slanted: item.isAlias)
+        let space = Self.nameSpace(iconSize, isSmall: isSmall, height: SkinText.lineHeight(font), in: bounds)
+        let width = min(isSmall ? space.width : space.width - 4, SkinText.width(text, font: font) + 4)
+        return (text, CGRect(x: isSmall ? space.minX : floor(space.midX - width / 2), y: space.minY, width: width, height: space.height))
     }
 
     override func draw(_ dirtyRect: NSRect) {

@@ -37,6 +37,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     private let drop: DropHandler
     private(set) var content: any FolderContent
     private var viewMode: ViewMode
+    private let desk: IconDesk
     private var columnWidths: [String: Double]?
     private var savedExpansion: [String]
     private var awaited: Awaited?
@@ -62,7 +63,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         let loader = loader ?? DirectoryLoader(trash: commands.trash)
         tree = FolderTree(root: FolderModel(url: folder, sortOrder: state.sort, loader: loader), expanded: savedExpansion, loader: loader)
         tree.showsExpanded = state.viewMode == .list
-        content = Self.makeContent(state.viewMode, look: look, preferences: preferences, sort: state.sort, widths: state.columnWidths)
+        desk = IconDesk(folder: folder, places: IconPlaces(arrangement: state.arrangement ?? .sorted, places: state.iconPlaces ?? [:]))
+        content = Self.makeContent(state.viewMode, look: look, preferences: preferences, sort: state.sort, widths: state.columnWidths, desk: desk)
         container = FolderContainerView(look: look)
         let window = existing ?? ClassicWindow(frame: state.frame, content: container, appearance: look)
         existing?.replaceContent(container)
@@ -126,7 +128,14 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             let change = FileCommands.Change(notification)
             MainActor.assumeIsolated {
                 guard let self, let change else { return }
-                for item in change.relocations { if let new = item.new { self.tree.relocate(item.old, to: new) } }
+                for item in change.relocations {
+                    guard let new = item.new else { continue }
+                    self.tree.relocate(item.old, to: new)
+                    self.desk.relocate(item.old, to: new)
+                }
+                // Usually the new names have not been read yet, and reading them moves the icons.
+                let new = Set(change.relocations.compactMap { $0.new.map(IconDesk.path) })
+                if !new.isEmpty, self.model.items.contains(where: { new.contains(IconDesk.path($0.url)) }) { self.icons?.placesChanged() }
                 // Other disks' parts of the Trash are not watched.
                 if self.isTrash { self.tree.reload() } else { self.tree.refresh(change.folders) }
                 self.showSpace()
@@ -180,8 +189,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Contents
 
-    private static func makeContent(_ mode: ViewMode, look: SkinAppearance, preferences: Preferences, sort: FolderSort, widths: [String: Double]?) -> any FolderContent {
-        mode == .icons ? IconViewController(look: look, preferences: preferences) : ListViewController(look: look, preferences: preferences, sort: sort, columnWidths: widths)
+    private static func makeContent(_ mode: ViewMode, look: SkinAppearance, preferences: Preferences, sort: FolderSort, widths: [String: Double]?, desk: IconDesk) -> any FolderContent {
+        mode != .list ? IconViewController(look: look, preferences: preferences, isSmall: mode == .smallIcons, desk: desk) : ListViewController(look: look, preferences: preferences, sort: sort, columnWidths: widths)
     }
 
     private func install(_ content: any FolderContent) {
@@ -204,7 +213,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             }
         }
         container.contentView = content.view
-        container.showsGrid = content is IconViewController
+        (content as? IconViewController)?.onPlacesChange = { [weak self] in self?.stateChanged() }
+        showGrid()
         container.contentCoversLine = content is ListViewController
         window?.initialFirstResponder = content.focusView
         window?.makeFirstResponder(content.focusView)
@@ -213,6 +223,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     private func modelChanged() {
         let selection = content.selectedURLs
         if isDisconnected { content.renamer.end(commit: false) }
+        desk.forgetRenamed(showing: model.items)
         content.show(tree)
         showAwaited(selectionBefore: selection)
         selectionChanged()
@@ -256,7 +267,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         let selection = content.selectedURLs
         viewMode = mode
         tree.showsExpanded = mode == .list
-        content = Self.makeContent(mode, look: look, preferences: preferences, sort: model.sortOrder, widths: columnWidths)
+        content = Self.makeContent(mode, look: look, preferences: preferences, sort: model.sortOrder, widths: columnWidths, desk: desk)
         install(content)
         chooseSizes()
         content.show(tree)
@@ -277,6 +288,39 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         stateChanged()
     }
 
+    // MARK: Places of icons
+
+    private var icons: IconViewController? { content as? IconViewController }
+    /// The mark in the strip says that icons keep to a grid.
+    private func showGrid() { container.showsGrid = icons != nil && desk.places.arrangement != .free }
+    private var canArrange: Bool { icons != nil && !isOutOfSight }
+    private var canCleanUp: Bool { canArrange && desk.places.arrangement == .free && model.phase == .loaded }
+
+    @objc func arrangeIcons(_ sender: NSMenuItem) {
+        guard canArrange, let new = (sender.representedObject as? String).flatMap(IconArrangement.init) else { return NSSound.beep() }
+        desk.places.arrangement = new
+        icons?.placesChanged()
+        showGrid()
+        stateChanged()
+    }
+
+    @objc func cleanUp(_ sender: Any?) {
+        guard canCleanUp else { return NSSound.beep() }
+        icons?.cleanUp()
+        stateChanged()
+    }
+
+    /// The places to remember, without those of items that have gone.
+    private var placesToSave: [String: CGPoint]? {
+        var places = desk.places.places
+        if model.phase == .loaded {
+            let names = Set(model.items.map { desk.name(of: $0.url) })
+            // Hidden files may only be out of sight.
+            places = places.filter { names.contains($0.key) || $0.key.hasPrefix(".") }
+        }
+        return places.isEmpty ? nil : places
+    }
+
     private func stateChanged() {
         savedExpansion = tree.expandedFolders
         if let state { onStateChange?(state) }
@@ -289,7 +333,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         var frame = window.expandedFrame
         if let visit, visit.window == frame { frame = visit.own }
         return FolderViewState(frame: frame, viewMode: viewMode, sort: model.sortOrder, isShaded: window.isShaded,
-                               columnWidths: columnWidths, expandedFolders: expanded.isEmpty ? nil : expanded)
+                               columnWidths: columnWidths, expandedFolders: expanded.isEmpty ? nil : expanded,
+                               arrangement: desk.places.arrangement == .sorted ? nil : desk.places.arrangement, iconPlaces: placesToSave)
     }
 
     func iconFrame(for url: URL) -> CGRect? { classicWindow?.isShaded == true ? nil : content.iconFrame(for: url) }
@@ -379,18 +424,23 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     /// Runs an operation and selects what it made, unless something else has
     /// been selected meanwhile.
-    private func run(_ operation: FileOperation, thenRename: Bool = false) {
+    /// `point` is where they were dropped in the icon view, if they were.
+    private func run(_ operation: FileOperation, thenRename: Bool = false, at point: CGPoint? = nil) {
         let before = content.selectedURLs
         Task {
             let created = await commands.run(operation).created
+            if let point { icons?.put(created, at: point) }
             if content.selectedURLs.isSubset(of: before) { select(created, thenRename: thenRename) }
         }
     }
 
     private func receive(_ urls: [URL], _ action: DropRule.Action, into folder: URL) {
         if commands.trash.contains(folder) { return discard(urls) }
-        run(action == .copy ? .copy(urls, into: folder) : .move(urls, into: folder))
+        run(action == .copy ? .copy(urls, into: folder) : .move(urls, into: folder), at: dropPoint(in: folder))
     }
+
+    /// Where something is being dropped, if that is in the open and not on a folder.
+    private func dropPoint(in folder: URL) -> CGPoint? { folder.standardizedFileURL.path == self.folder.standardizedFileURL.path ? icons?.dropPoint : nil }
 
     /// Things go to the Trash. Disks are ejected, as on a classic Mac.
     private func discard(_ urls: [URL]) {
@@ -402,12 +452,13 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     /// Copies promised files from where they arrive, so that names in use are
     /// asked about, and undoing puts them in the Trash.
     func receive(_ promises: [NSFilePromiseReceiver], into folder: URL) {
-        let before = content.selectedURLs
+        let before = content.selectedURLs, point = dropPoint(in: folder)
         Task {
             guard let arrived = try? await PromisedFiles.collect(promises) else { return commands.tell(Self.notReceived, "") }
             if arrived.failed { commands.tell(Self.notReceived, "The app they came from did not supply them.") }
             if !arrived.files.isEmpty {
                 let created = await commands.run(.copy(arrived.files, into: folder)).created
+                if let point { icons?.put(created, at: point) }
                 if content.selectedURLs.isSubset(of: before) { select(created) }
             }
             try? FileManager.default.removeItem(at: arrived.folder)
@@ -512,9 +563,16 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             }
             let view = NSMenu()
             add("as Icons", #selector(viewAsIcons(_:)), to: view)
+            add("as Small Icons", #selector(viewAsSmallIcons(_:)), to: view)
             add("as List", #selector(viewAsList(_:)), to: view)
             view.addItem(.separator())
             for key in [SortKey.name, .modified, .size, .kind] { add("Sort by \(key.title)", #selector(sortBy(_:)), to: view, key.rawValue) }
+            view.addItem(.separator())
+            let arrange = NSMenuItem(title: "Arrange Icons", action: nil, keyEquivalent: "")
+            arrange.submenu = NSMenu()
+            for arrangement in IconArrangement.allCases { add(arrangement.title, #selector(arrangeIcons(_:)), to: arrange.submenu!, arrangement.rawValue) }
+            view.addItem(arrange)
+            add("Clean Up", #selector(cleanUp(_:)), to: view)
             addMenu("View", view)
             add("Get Info", #selector(getInfo(_:)), to: menu)
         }
@@ -616,10 +674,17 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     @objc func openEnclosingFolder(_ sender: Any?) { if let url = FolderPath.enclosing(folder) { onOpenFolder?(url) } }
     @objc private func openFromPath(_ sender: NSMenuItem) { if let url = sender.representedObject as? URL { onOpenFolder?(url) } }
     @objc func viewAsIcons(_ sender: Any?) { setViewMode(.icons) }
+    @objc func viewAsSmallIcons(_ sender: Any?) { setViewMode(.smallIcons) }
     @objc func viewAsList(_ sender: Any?) { setViewMode(.list) }
     @objc func refresh(_ sender: Any?) { tree.retry() }
     @objc func sortBy(_ sender: NSMenuItem) {
-        if let key = (sender.representedObject as? String).flatMap(SortKey.init) { setSort(FolderSort(key: key)) }
+        guard let key = (sender.representedObject as? String).flatMap(SortKey.init) else { return }
+        setSort(FolderSort(key: key))
+        // Icons that are not kept arranged are put in order once.
+        if canArrange, desk.places.arrangement != .sorted {
+            icons?.arrange(by: model.sortOrder)
+            stateChanged()
+        }
     }
 
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -644,8 +709,13 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         case #selector(goForward(_:)): return history.forward != nil
         case #selector(openEnclosingFolder(_:)): return FolderPath.enclosing(folder) != nil
         case #selector(viewAsIcons(_:)): item.state = viewMode == .icons ? .on : .off
+        case #selector(viewAsSmallIcons(_:)): item.state = viewMode == .smallIcons ? .on : .off
+        case #selector(arrangeIcons(_:)):
+            item.state = icons != nil && item.representedObject as? String == desk.places.arrangement.rawValue ? .on : .off
+            return canArrange
+        case #selector(cleanUp(_:)): return canCleanUp
         case #selector(viewAsList(_:)): item.state = viewMode == .list ? .on : .off
-        case #selector(sortBy(_:)): item.state = item.representedObject as? String == model.sortOrder.key.rawValue ? .on : .off
+        case #selector(sortBy(_:)): item.state = (icons == nil || desk.places.arrangement == .sorted) && item.representedObject as? String == model.sortOrder.key.rawValue ? .on : .off
         default: break
         }
         return true
@@ -667,6 +737,16 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 }
 
 extension FolderWindowController: NSMenuItemValidation {}
+
+extension IconArrangement {
+    var title: String {
+        switch self {
+        case .sorted: "Keep Arranged"
+        case .grid: "Snap to Grid"
+        case .free: "Place Anywhere"
+        }
+    }
+}
 
 extension FolderWindowController: @preconcurrency QLPreviewPanelDataSource, @preconcurrency QLPreviewPanelDelegate {
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { previewed.count }

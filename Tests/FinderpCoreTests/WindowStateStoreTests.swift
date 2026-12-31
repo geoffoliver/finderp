@@ -52,6 +52,18 @@ import Testing
         let old = #"{"v|/p":{"frame":[[1,1],[300,200]],"isShaded":false,"sort":{"ascending":true,"key":"name"},"viewMode":"list"}}"#
         try Data(old.utf8).write(to: file)
         let loaded = try #require(await WindowStateStore(file: file).state(for: FolderKey(volume: "v", path: "/p")))
-        #expect(loaded.viewMode == .list && loaded.expandedFolders == nil)
+        #expect(loaded.viewMode == .list && loaded.expandedFolders == nil && loaded.arrangement == nil && loaded.iconPlaces == nil)
+    }
+    @Test func iconPlacesAreSaved() async throws {
+        let t = try TemporaryFolder()
+        let file = t.url.appendingPathComponent("state.json"), key = FolderKey(volume: "v", path: "/p")
+        var placed = state(1)
+        placed.viewMode = .smallIcons
+        placed.arrangement = .free
+        placed.iconPlaces = ["a.txt": CGPoint(x: 1.25, y: 3)]
+        let store = WindowStateStore(file: file)
+        await store.set(placed, for: key)
+        await store.flush()
+        #expect(await WindowStateStore(file: file).state(for: key) == placed)
     }
 }

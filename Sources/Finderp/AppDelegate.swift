@@ -329,6 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if saved == nil {
             state.frame = window.frame
             state.expandedFolders = nil
+            state.iconPlaces = nil
         }
         var history = controller.history
         // The way back may have changed since it was chosen.

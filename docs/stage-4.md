@@ -6,7 +6,8 @@ Stage 4 is approved. Tests are written before the code they cover.
 **Status: 4a is built, tested and tried by Geoff. 4b is built and tested, and
 Geoff has seen it (2026-12-30): "it'll do ok", but the larger icons are "meh". They could be
 redrawn later. 4c is built, tested and tried by Geoff.
-4d is built, tested and tried by Geoff. Next is 4e.**
+4d is built, tested and tried by Geoff. 4e is built and tested, and Geoff
+said it "looks great" (2026-12-30). Next is 4f.**
 
 ## Pieces
 
@@ -159,6 +160,42 @@ Asked for by Geoff, built and tried on 2026-12-30, after 4d. Holding Option turn
   same key and only Option between them.
 - The right-click menu for disks has no Copy, so it is only in the Edit menu for those.
 
+## 4e: small icons, arrangement and Clean Up
+
+View > as Small Icons, View > Arrange Icons, and View > Clean Up. The first two are
+remembered for each folder.
+
+- **Keep Arranged** (at first) is how icon views already worked: rows, in the folder's order.
+- **Snap to Grid** lets icons be dragged about, one to a space.
+- **Place Anywhere** lets them be dragged anywhere, and hides the grid mark in the strip.
+  Clean Up then moves each to the nearest free space.
+- `IconPlaces` holds the rules and `IconGrid` the geometry. Places are saved by file name in
+  `iconPlaces`, measured in spaces of the grid, so they survive a change of icon size.
+- `IconDesk` is shared by a window and its icon view. Renaming in Finderp keeps an icon's
+  place, and its old name is forgotten once the folder has been read again.
+- Moving icons never touches files. A drag that would do nothing to the files moves the
+  icons (`orPlace`).
+- AppKit keeps a collection view as wide as its window, so `IconCollectionView` sets its own
+  width, for icons further to the right.
+
+Choices made in 4e, easy to change:
+
+- New icons take the first free space. Things dropped from elsewhere, and copies made by
+  holding Option, land where they are dropped.
+- Choosing a Sort command while icons are not kept arranged puts them in order once.
+- Going back to Keep Arranged remembers the places for next time.
+- Moving icons cannot be undone. Items renamed by other apps lose their places.
+- Small icons are always 16 points, whatever the icon size setting. Large and small icons
+  share their places.
+- as Small Icons has no shortcut.
+
+Not measured: the spacing of small icons (`cellSize`) is a guess, because there is no Mac OS 9
+capture of them. It needs one of an icon view with the small size chosen in View Options.
+
+Geoff said 4e "looks great" on 2026-12-30, without saying which of these were covered: dragging one and several icons with a real mouse, which tests cannot do,
+also while the window scrolls; a small nudge of a folder; Option-dragging; dragging in from
+another window; each arrangement at each icon size; and reopening a window.
+
 ## For 4g: the System 7 captures
 
 Geoff took seven and a recording on 2026-12-30, from Infinite Mac in a browser. They are in `~/Downloads/macos7`,
@@ -209,9 +246,9 @@ whether they are built into the app or read from a folder that anyone can add to
 
 ## Watch for in later pieces
 
-- 4e: nothing noted yet.
+- 4f: nothing noted yet.
 
 ## Checking
 
-`scripts/test.sh` runs everything (423 tests, about 30 seconds). Plain `swift test` uses the
+`scripts/test.sh` runs everything (447 tests, about 30 seconds). Plain `swift test` uses the
 wrong toolchain and fails to build.

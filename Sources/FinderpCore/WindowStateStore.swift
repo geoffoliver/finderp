@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-public enum ViewMode: String, Codable, Sendable { case icons, list }
+public enum ViewMode: String, Codable, Sendable { case icons, smallIcons, list }
 
 /// Identifies a folder by its volume and its path on that volume.
 public struct FolderKey: Hashable, Sendable {
@@ -56,15 +56,21 @@ public struct FolderViewState: Codable, Sendable, Equatable {
     public var columnWidths: [String: Double]?
     /// Paths from this folder. Missing in files saved by earlier versions.
     public var expandedFolders: [String]?
+    /// Nil means kept sorted.
+    public var arrangement: IconArrangement?
+    /// Where icons were put, by file name, in spaces of the grid. Kept while they are sorted.
+    public var iconPlaces: [String: CGPoint]?
 
     public init(frame: CGRect, viewMode: ViewMode = .icons, sort: FolderSort = FolderSort(), isShaded: Bool = false, columnWidths: [String: Double]? = nil,
-                expandedFolders: [String]? = nil) {
+                expandedFolders: [String]? = nil, arrangement: IconArrangement? = nil, iconPlaces: [String: CGPoint]? = nil) {
         self.frame = frame
         self.viewMode = viewMode
         self.sort = sort
         self.isShaded = isShaded
         self.columnWidths = columnWidths
         self.expandedFolders = expandedFolders
+        self.arrangement = arrangement
+        self.iconPlaces = iconPlaces
     }
 }
 

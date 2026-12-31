@@ -61,13 +61,17 @@ enum MainMenu {
             item("Move Here", #selector(Folder.moveHere(_:)), "v", [.command, .option]),
             item("Select All", #selector(NSResponder.selectAll(_:)), "a"),
         ])
+        let arrange = NSMenu()
+        for arrangement in IconArrangement.allCases { arrange.addItem(item(arrangement.title, #selector(Folder.arrangeIcons(_:)), "", [], arrangement.rawValue)) }
         _ = menu("View", [
             item("as Icons", #selector(Folder.viewAsIcons(_:)), "1"),
+            item("as Small Icons", #selector(Folder.viewAsSmallIcons(_:))),
             item("as List", #selector(Folder.viewAsList(_:)), "2"), .separator(),
             item("Sort by Name", #selector(Folder.sortBy(_:)), "", [], SortKey.name.rawValue),
             item("Sort by Date Modified", #selector(Folder.sortBy(_:)), "", [], SortKey.modified.rawValue),
             item("Sort by Size", #selector(Folder.sortBy(_:)), "", [], SortKey.size.rawValue),
             item("Sort by Kind", #selector(Folder.sortBy(_:)), "", [], SortKey.kind.rawValue), .separator(),
+            holder("Arrange Icons", arrange), item("Clean Up", #selector(Folder.cleanUp(_:))), .separator(),
             item("Show Hidden Files", #selector(AppDelegate.toggleHiddenFiles(_:)), ".", [.command, .shift]),
             item("Refresh", #selector(Folder.refresh(_:)), "r"),
         ])

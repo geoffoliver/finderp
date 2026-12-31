@@ -167,12 +167,20 @@ public struct DirectoryLoader: Sendable {
     /// as part of /Applications, so do the same. Safari has a volume of its own,
     /// and only a hidden link in /Applications.
     private static func systemCounterparts(of folder: URL) -> [URL] {
-        let paths = switch folder.standardizedFileURL.path {
+        counterparts(of: folder.standardizedFileURL.path).map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+    static func counterparts(of path: String) -> [String] {
+        switch path {
         case "/Applications": ["/System/Applications", "/System/Cryptexes/App/System/Applications"]
         case "/Applications/Utilities": ["/System/Applications/Utilities"]
-        default: [String]()
+        default: []
         }
-        return paths.map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+    /// The folder that shows what is in this one, which is nearly always itself.
+    public static func shownFolder(for folder: URL) -> URL {
+        let path = folder.standardizedFileURL.path
+        let shown = ["/Applications", "/Applications/Utilities"].first { counterparts(of: $0).contains(path) }
+        return shown.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? folder
     }
 }
 

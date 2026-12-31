@@ -199,7 +199,7 @@ final class FolderSizer {
     private struct FileID: Hashable { let disk: dev_t, number: ino_t }
 
     /// The startup disk is two volumes that appear as one.
-    private nonisolated static func everyday(_ path: String) -> String {
+    nonisolated static func everyday(_ path: String) -> String {
         let data = "/System/Volumes/Data"
         return path.hasPrefix(data + "/") ? String(path.dropFirst(data.count)) : path
     }

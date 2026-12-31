@@ -49,7 +49,8 @@ enum MainMenu {
             item("Make Alias", #selector(Folder.makeAlias(_:)), "a", [.command, .control]), .separator(),
             item("Move to Trash", #selector(Folder.moveToTrash(_:)), "\u{8}"),
             item("Empty Trash…", #selector(AppDelegate.emptyTrash(_:)), "\u{8}", [.command, .shift]), .separator(),
-            item("Eject", #selector(Folder.eject(_:)), "e"),
+            item("Eject", #selector(Folder.eject(_:)), "e"), .separator(),
+            item("Find…", #selector(AppDelegate.find(_:)), "f"),
         ])
         // Takes the place of Copy while Option is held.
         let copyPathname = item("Copy as Pathname", #selector(Folder.copyPathname(_:)), "c", [.command, .option])

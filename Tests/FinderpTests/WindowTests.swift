@@ -6,7 +6,9 @@ import Testing
 @MainActor @Suite(.serialized) enum WindowTests {
     /// Saves a picture if FINDERP_SNAPSHOTS names a folder.
     static func snapshot(_ c: NSWindowController, _ name: String) async throws {
-        guard let out = ProcessInfo.processInfo.environment["FINDERP_SNAPSHOTS"], let view = c.window?.contentView else { return }
+        guard let out = ProcessInfo.processInfo.environment["FINDERP_SNAPSHOTS"], let content = c.window?.contentView else { return }
+        // Ordinary windows draw their background outside their contents.
+        let view = c.window is ClassicWindow ? content : content.superview ?? content
         // Lets icons arrive.
         try await Task.sleep(for: .milliseconds(700))
         view.layoutSubtreeIfNeeded()

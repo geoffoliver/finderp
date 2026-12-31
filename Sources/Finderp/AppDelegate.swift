@@ -30,6 +30,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         places.forEach { self?.openFolder($0, in: places.count == 1 ? self?.reusableWindow : nil) }
     }
 
+    private lazy var finder = {
+        let finder = FindWindowController(searcher: FileSearcher(), look: look, preferences: preferences, commands: commands)
+        finder.onOpen = { [weak self] in self?.open($0, in: self?.reusableWindow) }
+        finder.onShow = { [weak self] in self?.showFound($0) }
+        finder.onInfo = { [weak self] in self?.showInfo($0) }
+        return finder
+    }()
+
     init(store: WindowStateStore = WindowStateStore(file: WindowStateStore.defaultFile), commands: FileCommands = .shared,
          look: SkinAppearance = .shared, preferences: Preferences = .shared, connector: ServerConnector = .none, browser: ServerBrowser = .none,
          loader: DirectoryLoader? = nil) {
@@ -86,6 +94,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func toggleHiddenFiles(_ sender: Any?) { preferences.showsHiddenFiles.toggle() }
     @objc func goToFolder(_ sender: Any?) { goTo.showWindow(sender) }
     @objc func connectToServer(_ sender: Any?) { servers.showWindow(sender) }
+    @objc func find(_ sender: Any?) { finder.show(from: (NSApp.mainWindow?.windowController as? FolderWindowController)?.folder) }
+    /// Shows an item in its folder.
+    func showFound(_ item: FileItem) { openFolder(DirectoryLoader.shownFolder(for: item.url.deletingLastPathComponent()), in: reusableWindow, select: item.url) }
     @objc func emptyTrash(_ sender: Any?) { Task { await commands.emptyTrash() } }
     // For when no window is open. Otherwise the window does it.
     @objc func undo(_ sender: Any?) { Task { await commands.undo() } }

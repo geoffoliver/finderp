@@ -266,7 +266,7 @@ public final class FolderModel {
         }
     }
 
-    private static func failure(_ error: any Error, folder: URL, isTrash: Bool) -> Phase {
+    static func failure(_ error: any Error, folder: URL, isTrash: Bool) -> Phase {
         let e = error as NSError
         let name = isTrash ? "Trash" : "folder “\(folder.lastPathComponent.replacingOccurrences(of: ":", with: "/"))”"
         let posix = LostConnection.posixCode(error)

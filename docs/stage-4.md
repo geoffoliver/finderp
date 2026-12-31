@@ -7,7 +7,8 @@ Stage 4 is approved. Tests are written before the code they cover.
 Geoff has seen it (2026-12-30): "it'll do ok", but the larger icons are "meh". They could be
 redrawn later. 4c is built, tested and tried by Geoff.
 4d is built, tested and tried by Geoff. 4e is built and tested, and Geoff
-said it "looks great" (2026-12-30). Next is 4f.**
+said it "looks great" (2026-12-30). 4f is built, tested and tried by
+Geoff ("works great", 2026-12-30). Next is 4g.**
 
 ## Pieces
 
@@ -94,6 +95,8 @@ Not explained: in full test runs `aNewFolderIsSelectedAndReadyToName` (list) fai
 with no name editor and nothing selected. The five full runs after that
 passed, as did four of the previous commit. Once, `test.sh` also said a part
 stopped early though every test was counted. Look closer if either comes back.
+In 4f, `copyThenPasteIntoAnotherWindow` (icons) timed out once in a full run in the same way,
+waiting for new items to be selected. It passed five times alone, and in the other full runs.
 
 ## 4c: one window, with Back and Forward
 
@@ -198,6 +201,38 @@ Geoff said 4e "looks great" on 2026-12-30, without saying which of these were co
 also while the window scrolls; a small nudge of a folder; Option-dragging; dragging in from
 another window; each arrangement at each icon size; and reopening a window.
 
+## 4f: Find
+
+File > Find… (Cmd-F) opens an ordinary macOS window, like Connect to Server. It looks for
+part of a name, starting from the front window's folder. Every word typed must be in the name,
+in any order. Capitals and accents make no difference.
+
+- `FileSearcher` asks Spotlight and reads the folders at the same time, on a thread each.
+  Spotlight is quick but leaves things out and cannot say what: on 2026-12-30 it gave 205 of
+  the 263 items named "app" in Applications. So the reading always finishes the job, and
+  covers servers and disks that are not indexed.
+- Both follow the same rules (`Walk`): not inside packages or hidden folders, not through
+  links, not on disks mounted inside, and nothing is downloaded from iCloud. Show Hidden Files
+  applies here too.
+- `FolderSearch` holds the results, sorts them off the main thread, and stops at 10,000. Stop
+  never waits, even for a server that has stopped answering.
+- Results follow files that Finderp moves, renames or trashes.
+- In results: Open (double-click or Return), Show in Folder (Cmd-Up), Get Info, Quick Look, Copy,
+  Copy as Pathname, and dragging out.
+
+Choices made in 4f, easy to change:
+
+- Names only, not what is inside files. Spotlight could do that, but only where it has indexed.
+- The search starts with Return or Find, not while typing.
+- "All Local Disks" leaves out servers. To search one, start from a window on it.
+- Move to Trash, Rename and labels are not offered on results. Show in Folder leads to them.
+- The Where column cannot be sorted by.
+
+Geoff tried it on 2026-12-30, without saying which of these were covered: a search of the home folder and of All Local Disks, Stop, a real server,
+Show in Folder with one window for all folders on and off, Quick Look with the arrow keys, and
+dragging a result into a folder window. Real Spotlight was only tried on `~/Work`,
+`/Applications` and `/Library`; the tests use a pretend one.
+
 ## For 4g: the System 7 captures
 
 Geoff took seven and a recording on 2026-12-30, from Infinite Mac in a browser. They are in `~/Downloads/macos7`,
@@ -246,11 +281,7 @@ Not built or decided. `IconStore.drawn` is the one place that makes the skin's i
 could use a PNG if there is one for that icon and size, and the drawing if not. To settle:
 whether they are built into the app or read from a folder that anyone can add to.
 
-## Watch for in later pieces
-
-- 4f: nothing noted yet.
-
 ## Checking
 
-`scripts/test.sh` runs everything (448 tests, about 30 seconds). Plain `swift test` uses the
+`scripts/test.sh` runs everything (475 tests, about 45 seconds). Plain `swift test` uses the
 wrong toolchain and fails to build.

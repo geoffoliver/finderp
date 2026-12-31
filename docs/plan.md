@@ -316,7 +316,8 @@ skin needs to be able to change.
 Asked for by Geoff, 2026-12-30, in case other people want to play with Finderp. A
 single page on GitHub Pages, with screenshots, a list of features, and so on.
 
-**Drafted 2026-12-30 in `site/`, not published.** Geoff asked for a retro design with something
+**Published 2026-12-30 from `site/`, with Geoff's agreement:** https://geoffoliver.github.io/finderp/.
+Geoff asked for a retro design with something
 like Apple Garamond.
 
 - `site/index.html` is the whole page. Open it in a browser to see it. The two windows on it
@@ -325,17 +326,16 @@ like Apple Garamond.
   License. Apple Garamond itself is Apple's, so putting it in the repository is Geoff's to decide.
 - `FINDERP_SITE=$PWD/site/pictures scripts/test.sh --filter picturesForTheWebPage` makes the
   pictures again, from an invented folder.
-- To publish: GitHub Pages can only serve a branch's top folder or `docs/`, so `site/` needs a
-  small GitHub Actions workflow. It has not been added, since it would publish the page.
+- `.github/workflows/site.yml` publishes the page whenever `site/` changes on master.
+- The licence is the Unlicense (Geoff wants people free to do anything). The page says there is
+  no download yet; add one when there are signed releases.
 
-Rules and open questions:
+Rules:
 
 - Take screenshots of single windows showing sample folders, never Geoff's own files.
 - Include the credits from the README.
-- The repository is already public. To settle with Geoff first: its licence, and
-  whether to offer a download. An app from a web page needs a Developer ID signature
+- An app from a web page needs a Developer ID signature
   and Apple's notarization to open without warnings. Otherwise people build it themselves.
-- Publish nothing until Geoff says so.
 
 ### Later: builds on GitHub and updates with Sparkle
 

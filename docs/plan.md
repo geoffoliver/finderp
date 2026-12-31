@@ -266,6 +266,19 @@ Aqua skin (pinstripes, gel buttons, column view), then optional interface
 sounds, popup folder tabs, and skinned context menus. All artwork is drawn
 fresh.
 
+**Pop-up windows** (asked for by Geoff, 2026-12-30; not a priority). As in Mac OS 8
+and 9, and shown in [popup-windows.png](reference/popup-windows.png):
+
+- View > as Pop-up Window, or dragging a window to the bottom of the screen, turns
+  it into one. A tab with the folder's name takes the place of the title bar, and
+  the window is anchored to the bottom of the screen.
+- Clicking the tab closes the window down to the tab, and clicking it again opens it.
+- Dragging the tab left or right moves it along the bottom. Dragging it up makes an
+  ordinary window again.
+- Before starting, ask Geoff for the screen recording from SheepShaver they offered.
+  It should show the drag to the bottom, opening and closing, and files dragged over a tab.
+- To decide: how it shares the bottom of the screen with the Dock.
+
 ## Matching Mac OS 9
 
 Geoff runs Mac OS 9 in SheepShaver, and the Platinum skin is measured from it.

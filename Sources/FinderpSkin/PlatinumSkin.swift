@@ -285,37 +285,9 @@ public final class PlatinumSkin: Skin {
         context.restoreGState()
     }
 
-    /// A folder standing at an angle, its front facing left.
-    public func drawFolderIcon(in rect: CGRect) {
-        icon(in: rect) { path in
-            let line = NSColor(hex: 0x333366)
-            // A soft shadow falling to the right.
-            for (reach, alpha) in [(7.0, 0.12), (6.0, 0.16), (4.8, 0.22), (3.4, 0.28)] {
-                NSColor(deviceWhite: 0, alpha: alpha).setFill()
-                path([(23, 31.5), (24, 20), (24 + reach * 0.6, 20.8), (24.5 + reach, 24), (24.2 + reach * 0.7, 27.5)]).fill()
-            }
-            // The back, with its tab, then the narrow side and the front.
-            let back = path([(2.5, 5), (2.5, 0.5), (4.5, 0.5), (14, 4.5), (16, 4.3), (19, 4.8), (22, 6.5), (24.5, 10), (24.5, 30.5), (22.5, 31.5)])
-            NSGradient(starting: accent, ending: accentDark)?.draw(in: back, angle: 60)
-            line.setStroke()
-            back.stroke()
-            let side = path([(21.5, 12.5), (24.5, 11.5), (24.5, 30.5), (22.5, 31.5), (21.5, 31)])
-            NSColor(hex: 0x555599).setFill()
-            side.fill()
-            side.stroke()
-            let front = path([(0.5, 2.5), (1.5, 2.5), (21.5, 12), (21.5, 31), (0.5, 21.3)])
-            NSGradient(starting: NSColor(hex: 0xCCCCFF), ending: NSColor(hex: 0x9999EE))?.draw(in: front, angle: 60)
-            front.stroke()
-            // Light catching the front's top edge.
-            let shine = NSBezierPath()
-            shine.move(to: CGPoint(x: 1.6, y: 3.8))
-            shine.line(to: CGPoint(x: 20.5, y: 12.8))
-            shine.line(to: CGPoint(x: 20.5, y: 14.5))
-            NSColor(hex: 0xEEEEFF).setStroke()
-            shine.lineWidth = 0.9
-            shine.stroke()
-        }
-    }
+    public func drawFolderIcon(in rect: CGRect) { PlatinumIcon.folder.draw(in: rect) }
+    public func drawServerIcon(in rect: CGRect) { PlatinumIcon.server.draw(in: rect) }
+    public func drawTrashIcon(in rect: CGRect, isFull: Bool) { (isFull ? PlatinumIcon.fullTrash : .trash).draw(in: rect) }
 
     /// The outline of the folder and its shadow, filled with dots. Lines and dots
     /// are a point wide at any size, so `rect` must be the size it is seen at.
@@ -364,25 +336,6 @@ public final class PlatinumSkin: Skin {
             block(5, 4, 6, 5, accentLight)
             block(8, 11, 3, 1, outline)
             block(3, 14, 10, 1, outline)
-        }
-    }
-
-    /// A ridged can with a lid, in blocks one point wide in a 16 point icon.
-    public func drawTrashIcon(in rect: CGRect) {
-        icon(in: rect) { _ in
-            @MainActor func block(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: NSColor) { fill(CGRect(x: x * 2, y: y * 2, width: w * 2, height: h * 2), color) }
-            // The handle, the lid, then the can.
-            block(6, 0, 4, 1, outline)
-            block(6, 1, 1, 1, outline)
-            block(9, 1, 1, 1, outline)
-            block(2, 2, 12, 3, outline)
-            block(3, 3, 10, 1, inactiveFace)
-            block(3, 3, 4, 1, light)
-            block(3, 5, 10, 11, outline)
-            block(4, 5, 8, 10, inactiveFace)
-            block(4, 5, 1, 10, light)
-            block(11, 5, 1, 10, shade)
-            for x in [6, 9] as [CGFloat] { block(x, 6, 1, 8, shade) }
         }
     }
 

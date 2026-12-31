@@ -3,8 +3,9 @@
 Expands Stage 4 of [plan.md](plan.md), which stays the authority on behaviour.
 Stage 4 is approved. Tests are written before the code they cover.
 
-**Status: 4a is built and tested (2026-12-30). Geoff tried it the same day,
-and it all works great. Next is 4b, the icons.**
+**Status: 4a is built, tested and tried by Geoff. 4b is built and tested, and
+Geoff has seen it (2026-12-30): "it'll do ok", but the larger icons are "meh". They could be
+redrawn later. Next is 4c.**
 
 ## Pieces
 
@@ -68,6 +69,28 @@ which is outside the repository and for reference only.
 - `drawFolderIcon` is one drawing for every size now. Show Geoff pictures at 16, 32, 64
   and 128 before connecting the new ones.
 
+How it was built:
+
+- `PlatinumIcon` draws the four icons and `IconBrush` paints them, sharp up to 32 points and
+  smooth above. `build/icons.png` shows them all.
+- `IconStore.drawn` makes each of the skin's icons at the size it is seen at.
+- `FileItem.isServer` comes from the system's list of disks. A window knows its own server
+  (`titleIconKind`), so neither asks a server anything.
+- The Trash window judges full or empty by what it has read, apart from `.DS_Store`. Seen from
+  a folder inside it, the Trash is always full. No separate count is needed.
+- The pictures in `~/Downloads/macos8-icons/custom` are Apple's originals enlarged 16 times,
+  pixel for pixel. Geoff said later that day that using the originals would be acceptable if
+  needed. They exist only at 16 and 32, so our drawings were kept.
+
+To try by hand (4b): each icon size, an open folder, an alias to a folder, a label on a
+folder, a real server in the computer window and its own title bar, and the Trash window
+before and after emptying.
+
+Not explained: in full test runs `aNewFolderIsSelectedAndReadyToName` (list) failed twice,
+with no name editor and nothing selected. The five full runs after that
+passed, as did four of the previous commit. Once, `test.sh` also said a part
+stopped early though every test was counted. Look closer if either comes back.
+
 ## Watch for in later pieces
 
 - 4c: `AppDelegate.windows` is keyed by folder, and `FolderWindowController.folder` never
@@ -77,5 +100,5 @@ which is outside the repository and for reference only.
 
 ## Checking
 
-`scripts/test.sh` runs everything (371 tests, about 30 seconds). Plain `swift test` uses the
+`scripts/test.sh` runs everything (381 tests, about 30 seconds). Plain `swift test` uses the
 wrong toolchain and fails to build.

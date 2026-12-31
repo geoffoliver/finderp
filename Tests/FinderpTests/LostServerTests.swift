@@ -61,6 +61,20 @@ extension WindowTests.FileCommandTests {
         finish()
     }
 
+    @Test func aServersWindowHasItsOwnIconEvenWhenItIsLost() async throws {
+        let server = Server(folder), state = FolderViewState(frame: CGRect(x: 120, y: 200, width: 520, height: 320), viewMode: .icons)
+        let c = FolderWindowController(folder: folder, state: state, look: look, preferences: preferences, commands: commands, loader: server.loader)
+        open.append(c)
+        #expect(c.titleIconKind(of: folder) == .server && c.titleIconKind(of: file("Alpha")) == .folder)
+        #expect(c.titleIconKind(of: URL(fileURLWithPath: "/")) == .disk && c.titleIconKind(of: FolderPath.computer) == .computer)
+        try await wait("never loaded") { self.status(c) == .items(4) }
+        server.set(false)
+        c.refresh(nil)
+        try await wait("never disconnected") { self.isDisconnected(c) }
+        #expect(c.titleIconKind(of: folder) == .server)
+        finish()
+    }
+
     @Test func aServerDroppedByMacOSKeepsItsWindowsAndRetryConnectsAgain() async throws {
         let server = Server(folder), asked = Mutex<[String]>([]), top = folder
         let app = app(server, connector: ServerConnector { url in

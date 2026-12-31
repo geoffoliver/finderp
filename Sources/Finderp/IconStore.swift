@@ -8,11 +8,15 @@ import UniformTypeIdentifiers
 final class IconStore {
     static let shared = IconStore()
 
+    /// Icons that come from the skin.
+    enum Kind: Hashable { case folder, openFolder, folderAlias, disk, server, computer, trash(isFull: Bool) }
+
     private struct Loaded: @unchecked Sendable { let image: NSImage }
 
     private let cache = NSCache<NSString, NSImage>()
     private var waiting: [String: [(NSImage) -> Void]] = [:]
-    private var folderIcons: [String: NSImage] = [:]
+    private struct Drawing: Hashable { let kind: Kind, size: CGFloat, skin: String }
+    private var drawings: [Drawing: NSImage] = [:]
     private let queue: OperationQueue = {
         let q = OperationQueue()
         q.name = "finderp.icons"
@@ -25,18 +29,19 @@ final class IconStore {
 
     /// Returns something to show now. If a better icon has to be read from
     /// disk, `later` is called with it.
-    /// `size` is how large it will be drawn, which matters for dotted icons.
+    /// `size` is how large it will be drawn, as the skin's icons differ by size.
     func icon(for item: FileItem, size: CGFloat, skin: any Skin, later: @escaping (NSImage) -> Void) -> NSImage {
-        if item.kind == .folder, item.isVolume { return diskIcon(skin) }
-        if item.kind == .folder { return OpenFolders.shared.contains(item.url) ? openFolderIcon(skin, size: size) : folderIcon(skin) }
-        let key = "\(item.isAlias ? skin.id : "")|\(item.url.path)|\(item.modified?.timeIntervalSinceReferenceDate ?? 0)"
+        if item.kind == .folder {
+            return drawn(item.isServer ? .server : item.isVolume ? .disk : OpenFolders.shared.contains(item.url) ? .openFolder : .folder, size: size, skin: skin)
+        }
+        let key = "\(item.isAlias ? "\(skin.id) \(size)" : "")|\(item.url.path)|\(item.modified?.timeIntervalSinceReferenceDate ?? 0)"
         if let image = cache.object(forKey: key as NSString) { return image }
         if waiting[key] != nil {
             waiting[key]?.append(later)
         } else {
             waiting[key] = [later]
             let path = item.url.path, url = item.url, isAlias = item.isAlias
-            let aliasIcon = Loaded(image: folderIcon(skin, alias: true))
+            let aliasIcon = Loaded(image: drawn(.folderAlias, size: size, skin: skin))
             queue.addOperation {
                 let loaded = isAlias && ItemOpener.leadsToFolder(url) ? aliasIcon : Loaded(image: NSWorkspace.shared.icon(forFile: path))
                 Task { @MainActor in self.finish(key, loaded.image) }
@@ -51,48 +56,27 @@ final class IconStore {
         waiting.removeValue(forKey: key)?.forEach { $0(image) }
     }
 
-    /// The small icon for a title bar or path menu.
-    func titleIcon(for folder: URL, skin: any Skin, isTrash: Bool = false) -> NSImage {
-        let isComputer = FolderPath.isComputer(folder), isDisk = FolderPath.isDisk(folder)
-        return NSImage(size: CGSize(width: 16, height: 16), flipped: true) { rect in
-            MainActor.assumeIsolated { isTrash ? skin.drawTrashIcon(in: rect) : isComputer ? skin.drawComputerIcon(in: rect) : isDisk ? skin.drawDiskIcon(in: rect) : skin.drawFolderIcon(in: rect) }
-            return true
-        }
-    }
-
-    private func diskIcon(_ skin: any Skin) -> NSImage {
-        let key = skin.id + "|disk"
-        if let image = folderIcons[key] { return image }
-        let image = NSImage(size: CGSize(width: 32, height: 32), flipped: true) { rect in
-            MainActor.assumeIsolated { skin.drawDiskIcon(in: rect) }
-            return true
-        }
-        folderIcons[key] = image
-        return image
-    }
-
-    private func openFolderIcon(_ skin: any Skin, size: CGFloat) -> NSImage {
-        let key = "\(skin.id)|open|\(size)"
-        if let image = folderIcons[key] { return image }
+    /// An icon from the skin, made for the size it is seen at.
+    func drawn(_ kind: Kind, size: CGFloat, skin: any Skin) -> NSImage {
+        let key = Drawing(kind: kind, size: size, skin: skin.id)
+        if let image = drawings[key] { return image }
         let image = NSImage(size: CGSize(width: size, height: size), flipped: true) { rect in
-            MainActor.assumeIsolated { skin.drawOpenFolderIcon(in: rect) }
-            return true
-        }
-        folderIcons[key] = image
-        return image
-    }
-
-    private func folderIcon(_ skin: any Skin, alias: Bool = false) -> NSImage {
-        let key = skin.id + (alias ? "|alias" : "")
-        if let image = folderIcons[key] { return image }
-        let image = NSImage(size: CGSize(width: 32, height: 32), flipped: true) { rect in
             MainActor.assumeIsolated {
-                skin.drawFolderIcon(in: rect)
-                if alias { skin.drawAliasBadge(in: rect) }
+                switch kind {
+                case .folder: skin.drawFolderIcon(in: rect)
+                case .openFolder: skin.drawOpenFolderIcon(in: rect)
+                case .folderAlias:
+                    skin.drawFolderIcon(in: rect)
+                    skin.drawAliasBadge(in: rect)
+                case .disk: skin.drawDiskIcon(in: rect)
+                case .server: skin.drawServerIcon(in: rect)
+                case .computer: skin.drawComputerIcon(in: rect)
+                case .trash(let isFull): skin.drawTrashIcon(in: rect, isFull: isFull)
+                }
             }
             return true
         }
-        folderIcons[key] = image
+        drawings[key] = image
         return image
     }
 }

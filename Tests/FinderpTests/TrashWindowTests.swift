@@ -45,6 +45,23 @@ extension WindowTests.FileCommandTests {
         finish()
     }
 
+    @Test func theTrashIconShowsWhetherItIsEmpty() async throws {
+        // Finder's own notes are not something anyone deleted.
+        try Data().write(to: inTrash(".DS_Store"))
+        preferences.showsHiddenFiles = true
+        let c = try await show(.icons, trash, count: 1)
+        #expect(c.titleIconKind(of: trash) == .trash(isFull: false))
+        let before = c.window as? ClassicWindow, empty = before?.titleIcon
+        try fill()
+        c.refresh(nil)
+        try await wait("still empty") { c.titleIconKind(of: self.trash) == .trash(isFull: true) }
+        try await wait("same picture") { before?.titleIcon !== empty }
+        // Anything in the Trash means it is not empty.
+        let inside = try await show(.icons, inTrash("Old"), count: 1)
+        #expect(inside.titleIconKind(of: trash) == .trash(isFull: true) && inside.titleIconKind(of: inTrash("Old")) == .folder)
+        finish()
+    }
+
     @Test(arguments: [ViewMode.icons, .list]) func droppingOnTheTrashWindowIsMoveToTrash(mode: ViewMode) async throws {
         try fill()
         let c = try await show(mode, trash, count: 2), view = c.content.focusView

@@ -18,6 +18,8 @@ public struct FileItem: Sendable, Hashable, Identifiable {
     public let isHidden: Bool
     /// True for a disk or share that appears here as a folder.
     public let isVolume: Bool
+    /// True for a share on a server, as far as the system's list of disks says.
+    public let isServer: Bool
     public let tags: [String]
     /// macOS's number for the label colour to show, or 0 for none.
     public let labelColor: Int
@@ -39,7 +41,7 @@ public struct FileItem: Sendable, Hashable, Identifiable {
     public init(
         url: URL, name: String, kind: ItemKind, kindDescription: String, size: Int64? = nil,
         created: Date? = nil, modified: Date? = nil, isAlias: Bool = false, isHidden: Bool = false,
-        isVolume: Bool = false, tags: [String] = [], labelColor: Int = 0, capacity: Int64? = nil
+        isVolume: Bool = false, tags: [String] = [], labelColor: Int = 0, capacity: Int64? = nil, isServer: Bool = false
     ) {
         self.url = url
         self.name = name
@@ -54,6 +56,7 @@ public struct FileItem: Sendable, Hashable, Identifiable {
         self.tags = tags
         self.labelColor = labelColor
         self.capacity = capacity
+        self.isServer = isServer
     }
 
     static let resourceKeys: [URLResourceKey] = [

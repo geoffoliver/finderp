@@ -120,7 +120,7 @@ public struct DirectoryLoader: Sendable {
         var items = servers.filter(\.isShown).map { server in
             let url = URL(fileURLWithPath: server.path, isDirectory: true)
             return FileItem(url: url, name: url.lastPathComponent.replacingOccurrences(of: ":", with: "/"), kind: .folder, kindDescription: "Volume",
-                            isVolume: true, capacity: server.capacity)
+                            isVolume: true, capacity: server.capacity, isServer: true)
         }
         // Reads only names. Listing by URL would look at each disk too.
         for name in try FileManager.default.contentsOfDirectory(atPath: computer) {

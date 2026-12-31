@@ -57,12 +57,14 @@ public protocol Skin: AnyObject {
     func drawTriangle(in rect: CGRect, expanded: Bool)
     /// `sorted` is where the sorted column is, and `rowLine` the line below a row.
     func drawListBackground(in rect: CGRect, sorted: Range<CGFloat>?, rowLine: CGFloat?)
+    // Icons are drawn differently at each size, so `rect` must be the size they are seen at.
     func drawFolderIcon(in rect: CGRect)
-    /// A folder that is already open in a window. `rect` must be the size it is seen at.
+    /// A folder that is already open in a window.
     func drawOpenFolderIcon(in rect: CGRect)
     func drawDiskIcon(in rect: CGRect)
+    func drawServerIcon(in rect: CGRect)
     func drawComputerIcon(in rect: CGRect)
-    func drawTrashIcon(in rect: CGRect)
+    func drawTrashIcon(in rect: CGRect, isFull: Bool)
     /// Drawn over an icon of the same size to mark an alias.
     func drawAliasBadge(in rect: CGRect)
 }

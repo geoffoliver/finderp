@@ -170,6 +170,10 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         showAwaited(selectionBefore: selection)
         selectionChanged()
         if tree.expandedFolders != savedExpansion { stateChanged() }
+        if let window = classicWindow {
+            let icon = titleIcon(of: folder)
+            if window.titleIcon !== icon { window.titleIcon = icon }
+        }
         container.availableBytes = model.availableBytes
         switch model.phase {
         case .loading where model.items.isEmpty: container.status = .loading
@@ -252,7 +256,16 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     private var isTrash: Bool { commands.trash.isTrash(folder) }
     private var isInTrash: Bool { commands.trash.contains(folder) }
     private func title(of url: URL) -> String { commands.trash.isTrash(url) ? "Trash" : url.displayName }
-    private func titleIcon(of url: URL) -> NSImage { IconStore.shared.titleIcon(for: url, skin: look.skin, isTrash: commands.trash.isTrash(url)) }
+    /// The small icon for a title bar or path menu.
+    private func titleIcon(of url: URL) -> NSImage { IconStore.shared.drawn(titleIconKind(of: url), size: 16, skin: look.skin) }
+    /// Judged from what this window already knows, so it never waits for a disk.
+    func titleIconKind(of url: URL) -> IconStore.Kind {
+        // Finder's own notes are not something anyone deleted. Seen from a folder
+        // inside it, the Trash cannot be empty.
+        if commands.trash.isTrash(url) { return .trash(isFull: !isTrash || model.items.contains { $0.url.lastPathComponent != ".DS_Store" }) }
+        if FolderPath.isComputer(url) { return .computer }
+        return isOnServer(url) ? .server : FolderPath.isDisk(url) ? .disk : .folder
+    }
 
     // MARK: Selecting new items
 

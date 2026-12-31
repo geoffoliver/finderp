@@ -270,8 +270,8 @@ final class PretendServer: Sendable {
                            .init(path: "/Volumes/A/Inside", source: "//nas/Inside", isLocal: false, isShown: true)] }
         let items = try await loader.loadAll(FolderPath.computer), found = items.filter { $0.name.hasPrefix("Finderp") || $0.name == "Inside" }
         #expect(found.map(\.name) == ["FinderpNas"] && !asked.withLock { $0 }.contains { $0.contains("Finderp") })
-        #expect(found.first?.isVolume == true && found.first?.kind == .folder && found.first?.capacity == 5000)
-        #expect(items.contains { $0.url.path == "/" })
+        #expect(found.first?.isVolume == true && found.first?.kind == .folder && found.first?.capacity == 5000 && found.first?.isServer == true)
+        #expect(items.contains { $0.url.path == "/" && !$0.isServer })
     }
 
     @Test func aServerIsFoundByPathAlone() {

@@ -156,6 +156,7 @@ final class ViewSettings: SettingsPane {
     private lazy var tight = NSButton(radioButtonWithTitle: "Tight (more items)", target: self, action: #selector(spacingChanged))
     private lazy var wide = NSButton(radioButtonWithTitle: "Wide (neater arrangement)", target: self, action: #selector(spacingChanged))
     private lazy var relative = NSButton(checkboxWithTitle: "Use relative dates, such as “Today”", target: self, action: #selector(datesChanged))
+    let sizes = NSButton(checkboxWithTitle: "Calculate folder sizes", target: nil, action: nil)
     private lazy var columns = Preferences.optionalColumns.map { ($0, NSButton(checkboxWithTitle: $0.title, target: self, action: #selector(columnsChanged))) }
 
     init(_ preferences: Preferences) {
@@ -174,6 +175,10 @@ final class ViewSettings: SettingsPane {
         row("Icon grid spacing:", [tight])
         row("", [wide])
         row("List views:", [relative])
+        sizes.target = self
+        sizes.action = #selector(folderSizesChanged)
+        sizes.toolTip = "Only for folders on this Mac’s own disks, not on servers."
+        row("", [sizes])
         for (i, column) in columns.enumerated() { row(i == 0 ? "Show columns:" : "", [column.1]) }
     }
 
@@ -182,6 +187,7 @@ final class ViewSettings: SettingsPane {
         tight.state = preferences.gridSpacing == .tight ? .on : .off
         wide.state = preferences.gridSpacing == .wide ? .on : .off
         relative.state = preferences.usesRelativeDates ? .on : .off
+        sizes.state = preferences.calculatesFolderSizes ? .on : .off
         for (key, box) in columns { box.state = preferences.columns.contains(key) ? .on : .off }
     }
 
@@ -191,6 +197,7 @@ final class ViewSettings: SettingsPane {
     }
     @objc private func sizeChanged() { preferences.iconSize = Preferences.iconSizes[iconSize.indexOfSelectedItem].size }
     @objc private func datesChanged() { preferences.usesRelativeDates = relative.state == .on }
+    @objc private func folderSizesChanged() { preferences.calculatesFolderSizes = sizes.state == .on }
     @objc private func columnsChanged() { preferences.columns = Set(columns.filter { $0.1.state == .on }.map(\.0)) }
 }
 

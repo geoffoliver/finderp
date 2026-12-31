@@ -26,6 +26,8 @@ public struct FileItem: Sendable, Hashable, Identifiable {
     /// How much a disk can hold. How much is free is slow to find out, so it is
     /// asked separately.
     public let capacity: Int64?
+    /// How much a folder or package holds, if that has been worked out.
+    public internal(set) var folderSize: Int64?
 
     public var id: URL { url }
     public var isPackage: Bool { kind == .package || kind == .application }
@@ -35,8 +37,10 @@ public struct FileItem: Sendable, Hashable, Identifiable {
         return kind == .folder || ending == "." || name.lowercased().hasSuffix(ending.lowercased()) ? name : name + ending
     }
     public var isEjectable: Bool { isVolume && url.standardizedFileURL.path != "/" }
-    /// A file's size, or how much a disk holds.
-    public var sizeToShow: Int64? { size ?? capacity }
+    /// A file's size, what a folder holds if known, or how much a disk can hold.
+    public var sizeToShow: Int64? { size ?? folderSize ?? capacity }
+    /// Whether it takes adding up to know how much this holds.
+    var needsMeasuring: Bool { size == nil && kind != .document && !isAlias && !isVolume }
 
     public init(
         url: URL, name: String, kind: ItemKind, kindDescription: String, size: Int64? = nil,

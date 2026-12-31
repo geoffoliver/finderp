@@ -20,6 +20,10 @@ public final class FolderModel {
     public var onChange: (() -> Void)?
     /// Paths of changed folders inside this one, or nil if any may have changed.
     var onChangeBelow: ((Set<String>?) -> Void)?
+    /// The same, but only for changes that were seen to happen.
+    var onStir: ((Set<String>?) -> Void)?
+    /// How much a folder here holds, if that is known.
+    var folderSize: (URL) -> Int64? = { _ in nil }
     /// Called when there is nothing left to read.
     var onIdle: (() -> Void)?
     private(set) var isStarted = false
@@ -61,7 +65,12 @@ public final class FolderModel {
         isStarted = true
         defer { reload() }
         guard watching else { return }
-        let watcher = FolderWatcher(folder: url, isServer: server != nil) { [weak self] changed in Task { @MainActor in self?.diskChanged(changed) } }
+        let watcher = FolderWatcher(folder: url, isServer: server != nil) { [weak self] changed in
+            Task { @MainActor in
+                self?.onStir?(changed)
+                self?.diskChanged(changed)
+            }
+        }
         self.watcher = watcher
         watcher.start { [weak self] isLocal in
             Task { @MainActor in
@@ -208,8 +217,25 @@ public final class FolderModel {
         reload()
     }
 
+    /// Call when `folderSize` has something new to say.
+    func sizesChanged() {
+        let new = sized(items)
+        guard new != items else { return }
+        items = sortOrder.key == .size ? sortOrder.sorted(new) : new
+        onChange?()
+    }
+
+    private func sized(_ items: [FileItem]) -> [FileItem] {
+        items.map { item in
+            guard item.needsMeasuring else { return item }
+            var item = item
+            item.folderSize = folderSize(item.url)
+            return item
+        }
+    }
+
     private func show(_ new: [FileItem]) {
-        let sorted = sortOrder.sorted(new)
+        let sorted = sortOrder.sorted(sized(new))
         guard sorted != items else { return }
         items = sorted
         onChange?()
@@ -217,7 +243,7 @@ public final class FolderModel {
 
     /// Nil keeps the items there are.
     private func finish(_ new: [FileItem]?, phase newPhase: Phase) {
-        let sorted = new.map(sortOrder.sorted) ?? items
+        let sorted = new.map { sortOrder.sorted(sized($0)) } ?? items
         if new != nil { hasLoaded = newPhase == .loaded }
         watchdog?.cancel()
         watchdog = nil

@@ -25,6 +25,10 @@ public struct DirectoryLoader: Sendable {
     var heartbeat = Duration.seconds(1)
     /// The system's list of disks, which never waits for a server.
     var mounts: @Sendable () -> [MountedDisks.Mount] = MountedDisks.mounts
+    /// Adds up a folder, or returns nil if it cannot or is cancelled.
+    var measure: @Sendable (URL, [MountedDisks.Mount], CancelFlag) -> Int64? = { FolderSizer.measure($0, mounts: $1, cancelled: $2) }
+    /// The least time before a folder that keeps changing is measured again.
+    var measurePause = Duration.seconds(10)
 
     public init(showHidden: Bool = false, batchSize: Int = 256, trash: TrashPlace = .system, read: @escaping Reader = { try FileItem(url: $0) }) {
         self.showHidden = showHidden

@@ -69,6 +69,11 @@ final class Preferences {
         get { defaults.object(forKey: "springDelay") as? Double ?? 0.7 }
         set { set(newValue, "springDelay") }
     }
+    /// Whether lists work out how much each folder holds.
+    var calculatesFolderSizes: Bool {
+        get { defaults.bool(forKey: "calculatesFolderSizes") }
+        set { set(newValue, "calculatesFolderSizes") }
+    }
     /// Columns in list views, besides the name.
     var columns: Set<SortKey> {
         get { defaults.stringArray(forKey: "columns").map { Set($0.compactMap(SortKey.init)) } ?? [.modified, .size, .kind] }

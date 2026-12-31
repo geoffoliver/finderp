@@ -86,6 +86,16 @@ public final class FolderTree {
         }
     }
 
+    /// Whether to work out how much each folder holds. Never done on servers.
+    public var sizesFolders = false {
+        didSet {
+            guard sizesFolders != oldValue else { return }
+            measure()
+            if !sizesFolders { sizesChanged() }
+        }
+    }
+    private let sizer: FolderSizer
+
     private var loader: DirectoryLoader
     private let deepLimit: Int
     private var remembered: Set<String>
@@ -108,6 +118,9 @@ public final class FolderTree {
         self.loader = loader
         self.deepLimit = deepLimit
         remembered = Set(expanded)
+        sizer = FolderSizer(loader: loader)
+        sizer.onSizes = { [weak self] in self?.sizesChanged() }
+        connect(root)
         root.onChange = { [weak self] in self?.rootChanged() }
         root.onChangeBelow = { [weak self] in self?.diskChanged($0, under: "") }
     }
@@ -148,6 +161,7 @@ public final class FolderTree {
         root.stop()
         topNodes.forEach(close)
         deep = []
+        sizer.want([])
     }
 
     public func reload() {
@@ -203,7 +217,7 @@ public final class FolderTree {
             if !node.isExpanded { open(node, now: true) }
             if isDeep { expandInside(node) }
         }
-        onChange?()
+        tell()
     }
 
     /// `deep` also forgets which folders inside were expanded.
@@ -215,7 +229,7 @@ public final class FolderTree {
             deep = deep.filter { $0 != node.key && !$0.hasPrefix(inside) }
             close(node)
         }
-        onChange?()
+        tell()
     }
 
     private func expandInside(_ node: Node) {
@@ -244,6 +258,7 @@ public final class FolderTree {
         guard let item = node.item else { return }
         let model = FolderModel(url: item.url, sortOrder: root.sortOrder, loader: loader)
         model.onChange = { [weak self, weak node] in if let node { self?.contentsChanged(node) } }
+        connect(model)
         model.onIdle = { [weak self, weak node] in if let node { self?.endTurn(node) } }
         let inside = node.key + "/"
         model.onChangeBelow = { [weak self] in self?.diskChanged($0, under: inside) }
@@ -310,6 +325,38 @@ public final class FolderTree {
         takeTurns()
     }
 
+    // MARK: Folder sizes
+
+    private func connect(_ model: FolderModel) {
+        model.folderSize = { [weak self] in self?.sizer.size(of: $0) }
+        model.onStir = { [weak self, url = model.url] in self?.sizer.contentsChanged($0, in: url) }
+    }
+
+    /// Asks for the sizes of the folders that are showing, or for none.
+    private func measure() {
+        var urls: [URL] = []
+        func add(_ nodes: [Node], from model: FolderModel) {
+            let isServer = model.server != nil || model.isRemote
+            for node in nodes {
+                if !isServer, let item = node.item, item.needsMeasuring { urls.append(item.url) }
+                if let inside = node.model { add(node.contents, from: inside) }
+            }
+        }
+        if sizesFolders, root.isStarted { add(topNodes, from: root) }
+        sizer.want(urls)
+    }
+
+    private func sizesChanged() {
+        root.sizesChanged()
+        for node in open.values { node.model?.sizesChanged() }
+    }
+
+    /// Says that the rows changed, which may have brought new folders.
+    private func tell() {
+        measure()
+        onChange?()
+    }
+
     // MARK: Changes
 
     /// `changed` holds paths from the watched folder, or is nil for everything in it.
@@ -374,7 +421,7 @@ public final class FolderTree {
         let gap = Duration.milliseconds(100), since = ContinuousClock.now - lastNotice
         if since >= gap {
             lastNotice = .now
-            onChange?()
+            tell()
         } else {
             noticeIsDue = true
             Task { [weak self] in
@@ -382,7 +429,7 @@ public final class FolderTree {
                 guard let self else { return }
                 noticeIsDue = false
                 lastNotice = .now
-                onChange?()
+                tell()
             }
         }
     }

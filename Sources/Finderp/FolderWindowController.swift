@@ -106,11 +106,13 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         install(content)
         tree.onChange = { [weak self] in self?.modelChanged() }
         tree.showsHidden = preferences.showsHiddenFiles
+        chooseSizes()
         tree.onDeepLimit = { NSSound.beep() }
         observers = [(Notification.Name.skinAppearanceDidChange, look as AnyObject), (.preferencesDidChange, preferences)].map { name, sender in
             NotificationCenter.default.addObserver(forName: name, object: sender, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     if let self { self.tree.showsHidden = self.preferences.showsHiddenFiles }
+                    self?.chooseSizes()
                     self?.content.appearanceChanged()
                     self?.container.needsDisplay = true
                     self?.showTravel()
@@ -256,10 +258,16 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         tree.showsExpanded = mode == .list
         content = Self.makeContent(mode, look: look, preferences: preferences, sort: model.sortOrder, widths: columnWidths)
         install(content)
+        chooseSizes()
         content.show(tree)
         content.selectedURLs = selection
         selectionChanged()
         stateChanged()
+    }
+
+    /// Adding up folders is slow, so it is only done where the sizes can be seen.
+    private func chooseSizes() {
+        tree.sizesFolders = preferences.calculatesFolderSizes && viewMode == .list && preferences.columns.contains(.size)
     }
 
     private func setSort(_ sort: FolderSort) {

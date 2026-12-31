@@ -5,7 +5,8 @@ Stage 4 is approved. Tests are written before the code they cover.
 
 **Status: 4a is built, tested and tried by Geoff. 4b is built and tested, and
 Geoff has seen it (2026-12-30): "it'll do ok", but the larger icons are "meh". They could be
-redrawn later. 4c is built and tested, and Geoff has yet to try it. Next is 4d.**
+redrawn later. 4c is built, tested and tried by Geoff.
+4d is built, tested and tried by Geoff. Next is 4e.**
 
 ## Pieces
 
@@ -118,8 +119,33 @@ Choices made in 4c, easy to change:
 - Going up or back selects the folder just left.
 - Ejecting the disk or trashing the folder being shown still closes the window.
 
-To try by hand (4c): the arrows and shortcuts, Enclosing Folder, the title's path menu,
-the Go menu, Quick Look left open while changing folder, and a real server.
+Tried by hand (4c): Geoff did on 2026-12-30, and it "worked great". They were asked to try a
+real server and Quick Look left open while changing folder, but did not list what they covered.
+
+## 4d: folder sizes in lists
+
+Settings > Views > "Calculate folder sizes" (`Preferences.calculatesFolderSizes`), off at first.
+
+- `FolderSizer` measures two folders at a time in each window, each on its own thread.
+  `FolderTree` tells it which folders are showing. Collapsing a folder or closing the window
+  stops what is no longer needed.
+- Only while the window is a list with its Size column showing. Until a size is known, "—".
+- Apps and other packages get sizes too. Sorting by Size uses the sizes as they arrive.
+- Never on servers. Get Info is how to ask there. Other disks and servers mounted inside a
+  folder are left out without being looked at, and nothing is downloaded from iCloud.
+- A folder is measured again when something inside it changes, but not within 10 seconds, or
+  20 times as long as it last took. A home folder never stops changing.
+
+Choices made in 4d, easy to change:
+
+- Sizes are of the contents, as for files, not the space used on disk. A file with two names
+  in the same folder counts once. Totals matched `find` exactly on three real folders, up to 1.4 GB.
+- Parts that may not be read are left out of the total without saying so.
+
+Geoff tried it on 2026-12-30 ("it works great"), without saying which of these were
+covered: a home folder (without Full Disk Access, macOS may ask for permission
+when measuring reaches protected folders), sorting by Size while sizes arrive, and a
+window on a real server, which should show "—".
 
 ## Later: icons from picture files
 
@@ -130,10 +156,9 @@ whether they are built into the app or read from a folder that anyone can add to
 
 ## Watch for in later pieces
 
-- 4d: never on servers without being asked, never on the main thread, and stopped when
-  the window closes. A disk's Size already shows what it holds.
+- 4e: nothing noted yet.
 
 ## Checking
 
-`scripts/test.sh` runs everything (403 tests, about 30 seconds). Plain `swift test` uses the
+`scripts/test.sh` runs everything (420 tests, about 30 seconds). Plain `swift test` uses the
 wrong toolchain and fails to build.

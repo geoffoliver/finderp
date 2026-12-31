@@ -93,6 +93,51 @@ extension WindowTests { @MainActor @Suite(.serialized) final class SettingsTests
         finish()
     }
 
+    /// The text in a list's Size column.
+    func sizes(_ c: FolderWindowController) -> [String] {
+        all(ListCellView.self, in: c.window?.contentView).filter { $0.identifier?.rawValue == SortKey.size.rawValue }.compactMap { $0.accessibilityValue() as? String }
+    }
+    func wait(_ what: Comment, _ c: FolderWindowController, _ condition: () -> Bool) async throws {
+        for _ in 0..<500 {
+            c.window?.contentView?.layoutSubtreeIfNeeded()
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        Issue.record(what)
+    }
+
+    @Test func listsCanShowWhatFoldersHold() async throws {
+        let box = folder.appendingPathComponent("Box/Inner"), bytes = { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+        try FileManager.default.createDirectory(at: box, withIntermediateDirectories: true)
+        try Data(count: 5000).write(to: box.appendingPathComponent("x"))
+        let c = try await show(.list)
+        try await wait("no rows", c) { sizes(c) == ["—", bytes(10)] }
+        preferences.calculatesFolderSizes = true
+        try await wait("no size", c) { sizes(c) == [bytes(5000), bytes(10)] }
+        try await WindowTests.snapshot(c, "folder-sizes")
+        preferences.calculatesFolderSizes = false
+        try await wait("still there", c) { sizes(c) == ["—", bytes(10)] }
+        finish()
+    }
+
+    @Test func foldersAreOnlyMeasuredWhereSizesShow() async throws {
+        preferences.calculatesFolderSizes = true
+        let c = try await show(.icons)
+        #expect(!c.tree.sizesFolders)
+        c.viewAsList(nil)
+        #expect(c.tree.sizesFolders)
+        preferences.columns = [.kind]
+        #expect(!c.tree.sizesFolders)
+        preferences.columns = [.size]
+        #expect(c.tree.sizesFolders)
+        c.viewAsIcons(nil)
+        #expect(!c.tree.sizesFolders)
+        finish()
+        let list = try await show(.list)
+        #expect(list.tree.sizesFolders)
+        finish()
+    }
+
     @Test func choicesInSettingsAreRemembered() throws {
         let general = GeneralSettings(preferences), views = ViewSettings(preferences)
         _ = general.view
@@ -102,10 +147,12 @@ extension WindowTests { @MainActor @Suite(.serialized) final class SettingsTests
             box.state = box.state == .on ? .off : .on
             box.sendAction(box.action, to: box.target)
         }
+        #expect(views.sizes.state == .off)
+        views.sizes.performClick(nil)
         views.iconSize.selectItem(withTitle: "Large")
         views.iconSize.sendAction(views.iconSize.action, to: views.iconSize.target)
         let again = Preferences(defaults: defaults)
-        #expect(!again.collapsesOnDoubleClick && again.showsExtensions && again.iconSize == 64)
+        #expect(!again.collapsesOnDoubleClick && again.showsExtensions && again.calculatesFolderSizes && again.iconSize == 64)
     }
 
     @Test func aDamagedIconSizeIsIgnored() {

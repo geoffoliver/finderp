@@ -71,6 +71,9 @@ class ClassicWindow: NSWindow {
         if place != .out { NSApp.addWindowsItem(self, title: title, filename: false) }
     }
 
+    /// Shows something else in the same window.
+    func replaceContent(_ view: NSView) { frameView.replaceContent(view) }
+
     // MARK: Shade
 
     func setShaded(_ shaded: Bool) {
@@ -180,7 +183,7 @@ extension NSView {
 
 /// Draws the window's frame and handles its title bar.
 final class ClassicFrameView: NSView {
-    private let content: NSView
+    private var content: NSView
     private let look: SkinAppearance
     private let boxes: [TitleBarBox: TitleBarBoxView]
     private let growBox: GrowBoxView
@@ -210,6 +213,15 @@ final class ClassicFrameView: NSView {
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    func replaceContent(_ view: NSView) {
+        content.removeFromSuperview()
+        content = view
+        content.isHidden = isShaded
+        content.frame = contentArea
+        addSubview(content, positioned: .below, relativeTo: growBox)
+        needsLayout = true
+    }
 
     override var isFlipped: Bool { true }
 

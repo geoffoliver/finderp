@@ -22,6 +22,11 @@ final class Preferences {
         get { defaults.string(forKey: "newWindowFolder").map { URL(fileURLWithPath: $0, isDirectory: true) } ?? .homeDirectory }
         set { set(newValue.path, "newWindowFolder") }
     }
+    /// Whether a folder opens in the window it was opened from.
+    var reusesWindow: Bool {
+        get { defaults.bool(forKey: "reusesWindow") }
+        set { set(newValue, "reusesWindow") }
+    }
     var gridSpacing: GridSpacing {
         get { defaults.string(forKey: "gridSpacing").flatMap(GridSpacing.init) ?? .wide }
         set { set(newValue.rawValue, "gridSpacing") }

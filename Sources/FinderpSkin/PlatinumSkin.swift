@@ -144,6 +144,20 @@ public final class PlatinumSkin: Skin {
         }
     }
 
+    /// Mac OS 9 had no such buttons. The arrows are those of its scroll bars.
+    public func drawTravelButton(in rect: CGRect, forward: Bool, enabled: Bool, pressed: Bool) {
+        if pressed {
+            fill(rect, shade)
+            bevel(rect, topLeft: dark, bottomRight: track)
+            corners(rect, shade)
+        }
+        let x = floor(rect.midX) - 2, middle = floor(rect.midY)
+        for i in 0..<4 {
+            let half = CGFloat(forward ? 4 - i : i + 1)
+            fill(CGRect(x: x + CGFloat(i), y: middle - half, width: 1, height: 2 * half), enabled ? outline : track)
+        }
+    }
+
     // MARK: Scrolling
 
     public func drawScroller(_ scroller: ScrollerState, in rect: CGRect, vertical: Bool, active: Bool) {

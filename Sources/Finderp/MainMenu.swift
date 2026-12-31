@@ -74,6 +74,7 @@ enum MainMenu {
         }
         let downArrow = item("Open Selection", #selector(Folder.openSelection(_:)), arrow(NSDownArrowFunctionKey))
         _ = menu("Go", [
+            item("Back", #selector(Folder.goBack(_:)), "["), item("Forward", #selector(Folder.goForward(_:)), "]"),
             item("Enclosing Folder", #selector(Folder.openEnclosingFolder(_:)), arrow(NSUpArrowFunctionKey)), downArrow, .separator(),
             place("Computer", FolderPath.computer, "c"), place("Home", home, "h"),
             place("Applications", URL(fileURLWithPath: "/Applications"), "a"),

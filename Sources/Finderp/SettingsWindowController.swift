@@ -67,6 +67,7 @@ class SettingsPane: NSViewController {
 final class GeneralSettings: SettingsPane {
     private let preferences: Preferences
     let folder = NSPopUpButton()
+    let reuses = NSButton(checkboxWithTitle: "Uses the same window", target: nil, action: nil)
     let collapses = NSButton(checkboxWithTitle: "Collapses the window", target: nil, action: nil)
     let extensions = NSButton(checkboxWithTitle: "Show all file name extensions", target: nil, action: nil)
     let springs = NSButton(checkboxWithTitle: "Open folders when dragging over them", target: nil, action: nil)
@@ -84,10 +85,11 @@ final class GeneralSettings: SettingsPane {
         folder.action = #selector(folderChosen)
         folder.setAccessibilityLabel("New windows show")
         row("New windows show:", [folder])
-        for box in [collapses, extensions] {
+        for box in [reuses, collapses, extensions] {
             box.target = self
             box.action = #selector(boxChanged)
         }
+        row("Opening a folder:", [reuses])
         row("Double-clicking a title bar:", [collapses])
         row("File names:", [extensions])
         springs.target = self
@@ -102,6 +104,7 @@ final class GeneralSettings: SettingsPane {
     }
 
     override func refresh() {
+        reuses.state = preferences.reusesWindow ? .on : .off
         collapses.state = preferences.collapsesOnDoubleClick ? .on : .off
         extensions.state = preferences.showsExtensions ? .on : .off
         springs.state = preferences.springsFolders ? .on : .off
@@ -122,6 +125,7 @@ final class GeneralSettings: SettingsPane {
     }
 
     @objc private func boxChanged() {
+        preferences.reusesWindow = reuses.state == .on
         preferences.collapsesOnDoubleClick = collapses.state == .on
         preferences.showsExtensions = extensions.state == .on
     }

@@ -48,6 +48,8 @@ public protocol Skin: AnyObject {
     /// Covers the scroll bars' corner and the window edge beside it.
     func drawGrowBox(in rect: CGRect, active: Bool)
     func drawInfoBar(in rect: CGRect, active: Bool, showsGrid: Bool)
+    /// A Back or Forward button, drawn over the info bar.
+    func drawTravelButton(in rect: CGRect, forward: Bool, enabled: Bool, pressed: Bool)
     func drawScroller(_ scroller: ScrollerState, in rect: CGRect, vertical: Bool, active: Bool)
     /// A list column's heading. `indent` is the space before a left-aligned title.
     func drawHeading(_ title: String, in rect: CGRect, sorted: Bool, alignment: NSTextAlignment, indent: CGFloat, font: ResolvedFont)

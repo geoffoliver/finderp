@@ -5,7 +5,7 @@ Stage 4 is approved. Tests are written before the code they cover.
 
 **Status: 4a is built, tested and tried by Geoff. 4b is built and tested, and
 Geoff has seen it (2026-12-30): "it'll do ok", but the larger icons are "meh". They could be
-redrawn later. Next is 4c.**
+redrawn later. 4c is built and tested, and Geoff has yet to try it. Next is 4d.**
 
 ## Pieces
 
@@ -91,14 +91,49 @@ with no name editor and nothing selected. The five full runs after that
 passed, as did four of the previous commit. Once, `test.sh` also said a part
 stopped early though every test was counted. Look closer if either comes back.
 
+## 4c: one window, with Back and Forward
+
+Settings > General > "Opening a folder: Uses the same window" (`Preferences.reusesWindow`),
+off at first. Go > Back (Cmd-[) and Forward (Cmd-]), and two arrows at the right of the strip.
+
+- A controller still belongs to one folder. To show another, `leaveWindow` gives up the
+  window and a new controller takes it over (`takingOver`). Renamed folders use this too, so
+  the window itself now stays.
+- `FolderHistory` moves with the window. It follows renamed folders and forgets those that
+  were trashed or ejected.
+- If several folders are chosen quickly, the last wins (`turning`). Closing the window
+  meanwhile opens nothing.
+
+Choices made in 4c, easy to change:
+
+- The strip's arrows are ours, because Mac OS 9 had none. They show while the setting is on,
+  or while there is somewhere to go.
+- The window stays where it is. The folder's view and sorting are its own, or the last
+  folder's if it was never opened before. Its own window's place is kept until the window
+  is moved or resized while showing it.
+- A folder already open in another window comes forward there, even for Back.
+- New Window, several folders at once, spring-loaded folders, and folders opened from other
+  apps still get their own windows.
+- Go menu places, Go to Folder and Connect to Server use the front window.
+- Going up or back selects the folder just left.
+- Ejecting the disk or trashing the folder being shown still closes the window.
+
+To try by hand (4c): the arrows and shortcuts, Enclosing Folder, the title's path menu,
+the Go menu, Quick Look left open while changing folder, and a real server.
+
+## Later: icons from picture files
+
+Geoff asked on 2026-12-30 whether icons made in Photoshop could replace the drawn ones.
+Not built or decided. `IconStore.drawn` is the one place that makes the skin's icons, so it
+could use a PNG if there is one for that icon and size, and the drawing if not. To settle:
+whether they are built into the app or read from a folder that anyone can add to.
+
 ## Watch for in later pieces
 
-- 4c: `AppDelegate.windows` is keyed by folder, and `FolderWindowController.folder` never
-  changes. Renamed folders already swap a window for a new one (`follow`).
 - 4d: never on servers without being asked, never on the main thread, and stopped when
   the window closes. A disk's Size already shows what it holds.
 
 ## Checking
 
-`scripts/test.sh` runs everything (381 tests, about 30 seconds). Plain `swift test` uses the
+`scripts/test.sh` runs everything (403 tests, about 30 seconds). Plain `swift test` uses the
 wrong toolchain and fails to build.

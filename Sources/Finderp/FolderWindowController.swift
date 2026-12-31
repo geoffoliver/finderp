@@ -4,7 +4,8 @@ import FinderpSkin
 import Quartz
 import SystemConfiguration
 
-/// One open folder.
+/// One open folder. When another opens in the same window, a new controller takes
+/// the window over from this one.
 final class FolderWindowController: NSWindowController, NSWindowDelegate {
     let folder: URL
     var onOpen: (([FileItem]) -> Void)?
@@ -19,6 +20,13 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     /// Something was dropped here.
     var onReceive: (() -> Void)?
     var onStateChange: ((FolderViewState) -> Void)?
+    var onGoBack: (() -> Void)?
+    var onGoForward: (() -> Void)?
+    /// The folders this window has shown.
+    var history: FolderHistory { didSet { showTravel() } }
+    /// Where this folder's own window was, and where the window it opened in is.
+    /// Its own place is kept until the window is moved.
+    private var visit: (own: CGRect, window: CGRect)?
 
     private let look: SkinAppearance
     private let preferences: Preferences
@@ -39,8 +47,11 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
 
     private var classicWindow: ClassicWindow? { window as? ClassicWindow }
 
-    init(folder: URL, state: FolderViewState, look: SkinAppearance, preferences: Preferences, commands: FileCommands = .shared, loader: DirectoryLoader? = nil) {
+    init(folder: URL, state: FolderViewState, look: SkinAppearance, preferences: Preferences, commands: FileCommands = .shared, loader: DirectoryLoader? = nil,
+         takingOver existing: ClassicWindow? = nil) {
         self.folder = folder
+        history = FolderHistory(folder)
+        visit = existing.map { (state.frame, $0.expandedFrame) }
         drop = DropHandler(folder: folder, trash: commands.trash)
         self.commands = commands
         self.look = look
@@ -53,7 +64,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         tree.showsExpanded = state.viewMode == .list
         content = Self.makeContent(state.viewMode, look: look, preferences: preferences, sort: state.sort, widths: state.columnWidths)
         container = FolderContainerView(look: look)
-        let window = ClassicWindow(frame: state.frame, content: container, appearance: look)
+        let window = existing ?? ClassicWindow(frame: state.frame, content: container, appearance: look)
+        existing?.replaceContent(container)
         super.init(window: window)
         window.title = title(of: folder)
         window.titleIcon = titleIcon(of: folder)
@@ -72,6 +84,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         }
         window.collapsesOnDoubleClick = { [preferences] in preferences.collapsesOnDoubleClick }
         window.undoHandler = self
+        container.onBack = { [weak self] in self?.goBack(nil) }
+        container.onForward = { [weak self] in self?.goForward(nil) }
         container.onRetry = { [weak self] in self?.tree.retry() }
         drop.canReceive = { [weak self] in self?.canReceive ?? false }
         drop.onTarget = { [weak self] folder, item in
@@ -99,6 +113,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
                     if let self { self.tree.showsHidden = self.preferences.showsHiddenFiles }
                     self?.content.appearanceChanged()
                     self?.container.needsDisplay = true
+                    self?.showTravel()
                 }
             }
         }
@@ -124,12 +139,42 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             }
         }
         OpenFolders.shared.add(folder)
-        if state.isShaded { window.setShaded(true) }
+        if existing == nil, state.isShaded { window.setShaded(true) }
+        showTravel()
         modelChanged()
         tree.start()
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: Back and Forward
+
+    private func showTravel() {
+        container.travel = preferences.reusesWindow || history.back != nil || history.forward != nil ? (history.back != nil, history.forward != nil) : nil
+    }
+
+    @objc func goBack(_ sender: Any?) { if history.back != nil { onGoBack?() } else { NSSound.beep() } }
+    @objc func goForward(_ sender: Any?) { if history.forward != nil { onGoForward?() } else { NSSound.beep() } }
+
+    /// Lets go of the window, so that another folder can take it over.
+    func leaveWindow() -> ClassicWindow? {
+        guard let window = classicWindow else { return nil }
+        finish()
+        window.delegate = nil
+        self.window = nil
+        return window
+    }
+
+    /// Ends everything that depends on the folder being shown.
+    private func finish() {
+        content.renamer.end(commit: true)
+        tree.stop()
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        diskObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        diskObservers = []
+        OpenFolders.shared.remove(folder)
+    }
 
     // MARK: Contents
 
@@ -233,7 +278,9 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
     var state: FolderViewState? {
         guard let window = classicWindow else { return nil }
         let expanded = tree.expandedFolders
-        return FolderViewState(frame: window.expandedFrame, viewMode: viewMode, sort: model.sortOrder, isShaded: window.isShaded,
+        var frame = window.expandedFrame
+        if let visit, visit.window == frame { frame = visit.own }
+        return FolderViewState(frame: frame, viewMode: viewMode, sort: model.sortOrder, isShaded: window.isShaded,
                                columnWidths: columnWidths, expandedFolders: expanded.isEmpty ? nil : expanded)
     }
 
@@ -563,6 +610,8 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             return !changeable.isEmpty
         case #selector(renameSelection(_:)): return changeable.count == 1
         case #selector(duplicateSelection(_:)), #selector(makeAlias(_:)), #selector(moveToTrash(_:)): return !changeable.isEmpty
+        case #selector(goBack(_:)): return history.back != nil
+        case #selector(goForward(_:)): return history.forward != nil
         case #selector(openEnclosingFolder(_:)): return FolderPath.enclosing(folder) != nil
         case #selector(viewAsIcons(_:)): item.state = viewMode == .icons ? .on : .off
         case #selector(viewAsList(_:)): item.state = viewMode == .list ? .on : .off
@@ -582,11 +631,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
         showSpace()
     }
     func windowWillClose(_ notification: Notification) {
-        content.renamer.end(commit: true)
-        tree.stop()
-        diskObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
-        diskObservers = []
-        OpenFolders.shared.remove(folder)
+        finish()
         onClose?()
     }
 }
@@ -648,6 +693,17 @@ final class FolderContainerView: NSView, ActivityDependent {
     }
 
     var onRetry: (() -> Void)?
+    var onBack: (() -> Void)?
+    var onForward: (() -> Void)?
+    /// Which ways the buttons can go, or nil to have no buttons.
+    var travel: (back: Bool, forward: Bool)? {
+        didSet {
+            for button in [backButton, forwardButton] { button.isHidden = travel == nil }
+            backButton.isEnabled = travel?.back ?? false
+            forwardButton.isEnabled = travel?.forward ?? false
+            needsDisplay = true
+        }
+    }
     var status: Status = .loading { didSet { if status != oldValue { statusChanged() } } }
     var availableBytes: Int64? { didSet { if availableBytes != oldValue { needsDisplay = true } } }
     /// Says how full the selected disk is, in place of the number of items.
@@ -670,6 +726,7 @@ final class FolderContainerView: NSView, ActivityDependent {
     private let look: SkinAppearance
     private let outline: DropOutlineView
     private let message = NSStackView()
+    private let backButton: TravelButtonView, forwardButton: TravelButtonView
     private let messageText = NSTextField(wrappingLabelWithString: "")
     let retryButton = NSButton(title: "Try Again", target: nil, action: nil)
     private let settingsButton = NSButton(title: "Open Privacy Settings…", target: nil, action: nil)
@@ -677,6 +734,8 @@ final class FolderContainerView: NSView, ActivityDependent {
     init(look: SkinAppearance) {
         self.look = look
         outline = DropOutlineView(look: look)
+        backButton = TravelButtonView(isForward: false, look: look)
+        forwardButton = TravelButtonView(isForward: true, look: look)
         super.init(frame: .zero)
         retryButton.target = self
         retryButton.action = #selector(retry)
@@ -690,6 +749,12 @@ final class FolderContainerView: NSView, ActivityDependent {
         addSubview(message)
         outline.isHidden = true
         addSubview(outline)
+        backButton.onPress = { [weak self] in self?.onBack?() }
+        forwardButton.onPress = { [weak self] in self?.onForward?() }
+        for button in [backButton, forwardButton] {
+            button.isHidden = true
+            addSubview(button)
+        }
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -708,6 +773,9 @@ final class FolderContainerView: NSView, ActivityDependent {
         let overlap: CGFloat = contentCoversLine ? 1 : 0
         contentView?.frame = CGRect(x: 0, y: area.minY - overlap, width: area.width, height: area.height + overlap)
         outline.frame = area
+        let button = CGSize(width: 16, height: max(0, infoBar.height - 5))
+        forwardButton.frame = CGRect(origin: CGPoint(x: infoBar.maxX - button.width - 3, y: 2), size: button)
+        backButton.frame = forwardButton.frame.offsetBy(dx: -button.width, dy: 0)
         let width = max(0, min(360, area.width - 40))
         messageText.preferredMaxLayoutWidth = width
         let height = message.fittingSize.height
@@ -730,9 +798,9 @@ final class FolderContainerView: NSView, ActivityDependent {
         } else if case .items = status, let availableBytes {
             text += ", \(ByteCountFormatter.string(fromByteCount: availableBytes, countStyle: .file)) available"
         }
-        // Equal room on both sides keeps it centred beside the grid mark.
+        // Equal room on both sides keeps it centred beside the grid mark and buttons.
         SkinText.drawLine(SkinText.attributed(text, font: font, color: active ? palette.text : palette.inactiveText, alignment: .center),
-                          in: infoBar.insetBy(dx: 20, dy: 0), font: font)
+                          in: infoBar.insetBy(dx: travel == nil ? 20 : 38, dy: 0), font: font)
     }
 
     private func statusChanged() {
@@ -760,6 +828,56 @@ final class FolderContainerView: NSView, ActivityDependent {
     @objc private func retry() { onRetry?() }
     @objc private func openPrivacySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(url) }
+    }
+}
+
+/// The Back or Forward button in the strip.
+final class TravelButtonView: NSView, ActivityDependent {
+    var onPress: (() -> Void)?
+    var isEnabled = false {
+        didSet {
+            setAccessibilityEnabled(isEnabled)
+            needsDisplay = true
+        }
+    }
+    private let isForward: Bool
+    private let look: SkinAppearance
+    private var isPressed = false { didSet { if isPressed != oldValue { needsDisplay = true } } }
+
+    init(isForward: Bool, look: SkinAppearance) {
+        self.isForward = isForward
+        self.look = look
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(isForward ? "Forward" : "Back")
+        toolTip = isForward ? "Forward" : "Back"
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        look.skin.drawTravelButton(in: bounds, forward: isForward, enabled: isEnabled && isInActiveWindow, pressed: isPressed)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        isPressed = true
+        while let next = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            let isInside = bounds.contains(convert(next.locationInWindow, from: nil))
+            if next.type == .leftMouseUp {
+                isPressed = false
+                if isInside { onPress?() }
+                return
+            }
+            isPressed = isInside
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        if isEnabled { onPress?() }
+        return isEnabled
     }
 }
 

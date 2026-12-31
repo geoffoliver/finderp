@@ -1,6 +1,7 @@
 import AppKit
 import FinderpCore
 import FinderpSkin
+import Quartz
 import UniformTypeIdentifiers
 
 @MainActor
@@ -17,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var windows: [String: FolderWindowController] = [:]
     private var opening: Set<String> = []
     private var lastOrigin: CGPoint?
+    /// The folder last chosen for each window that is about to show another.
+    private var turning: [ObjectIdentifier: String] = [:]
     /// Items to select in windows that are still opening.
     private var toSelect: [String: URL] = [:]
     private lazy var settings = SettingsWindowController(look: look, preferences: preferences)
@@ -24,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let progress: ProgressWindowController
     private lazy var goTo = GoToFolderController { [weak self] in await self?.go(to: $0) }
     private lazy var servers = ServerWindowController(connector: connector, browser: browser, preferences: preferences) { [weak self] places in
-        places.forEach { self?.openFolder($0) }
+        places.forEach { self?.openFolder($0, in: places.count == 1 ? self?.reusableWindow : nil) }
     }
 
     init(store: WindowStateStore = WindowStateStore(file: WindowStateStore.defaultFile), commands: FileCommands = .shared,
@@ -77,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Commands
 
     @objc func newWindow(_ sender: Any?) { openFolder(preferences.newWindowFolder) }
-    @objc func goToPlace(_ sender: NSMenuItem) { if let url = sender.representedObject as? URL { openFolder(url) } }
+    @objc func goToPlace(_ sender: NSMenuItem) { if let url = sender.representedObject as? URL { openFolder(url, in: reusableWindow) } }
     @objc func showSettings(_ sender: Any?) { settings.window?.makeKeyAndOrderFront(nil) }
 
     @objc func toggleHiddenFiles(_ sender: Any?) { preferences.showsHiddenFiles.toggle() }
@@ -108,8 +111,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let front = (NSApp.mainWindow?.windowController as? FolderWindowController)?.folder
         do {
             switch try await TypedPath.resolve(typed, from: front ?? .homeDirectory) {
-            case .folder(let folder): openFolder(folder)
-            case .item(let item): if let folder = FolderPath.enclosing(item) { openFolder(folder, select: item) }
+            case .folder(let folder): openFolder(folder, in: reusableWindow)
+            case .item(let item): if let folder = FolderPath.enclosing(item) { openFolder(folder, in: reusableWindow, select: item) }
             }
             return nil
         } catch { return error.localizedDescription }
@@ -120,10 +123,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func filesChanged(_ notification: Notification) {
         guard let change = FileCommands.Change(notification) else { return }
         if change.emptiedTrash {
+            for controller in windows.values {
+                for place in controller.history.places where commands.trash.contains(place) && !commands.trash.isTrash(place) { controller.history.relocate(place, to: nil) }
+            }
             for controller in Array(windows.values) where commands.trash.contains(controller.folder) && !commands.trash.isTrash(controller.folder) { controller.window?.close() }
         }
         for item in change.relocations {
             let old = item.old.standardizedFileURL.path
+            windows.values.forEach { $0.history.relocate(item.old, to: item.new) }
             // Saved places go first, so the windows' own are not lost under them.
             let saved = item.new.map { [store] new in Task { await store.relocate(item.old, to: new) } }
             for (id, controller) in windows where id == old || id.hasPrefix(old + "/") {
@@ -147,35 +154,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func diskGone(_ notification: Notification) {
         guard let url = Self.disk(notification), url.path != "/" else { return }
         let disk = url.path, wasEjected = commands.wasEjected(url)
+        if wasEjected { windows.values.forEach { $0.history.relocate(url, to: nil) } }
         for (id, controller) in windows where id == disk || id.hasPrefix(disk + "/") {
             if !wasEjected, controller.isOnServer(url) { controller.tree.reload() } else { controller.window?.close() }
         }
     }
 
-    /// Replaces a window with one for the folder's new place, looking the same.
+    /// Shows the folder at its new place in the same window, looking the same.
     private func follow(_ controller: FolderWindowController, id: String, to folder: URL, after saved: Task<Void, Never>?) {
-        guard let window = controller.window, let state = controller.state else { return }
-        let isKey = window.isKeyWindow
+        guard let state = controller.state else { return }
         let key = Task {
             await saved?.value
             return await FolderKey.resolveAsync(folder)
         }
         controller.onStateChange = nil
-        controller.onClose = nil
+        replace(controller, with: folder, state: state, key: key, history: controller.history)
+    }
+
+    /// Shows another folder in a window.
+    @discardableResult
+    private func replace(_ old: FolderWindowController, with folder: URL, state: FolderViewState, key: Task<FolderKey?, Never>, history: FolderHistory) -> FolderWindowController? {
+        guard let window = old.leaveWindow() else { return nil }
+        let id = old.folder.standardizedFileURL.path
+        springs.remove(id)
         windows[id] = nil
-        let new = make(folder, state: state, key: key)
-        if window.isMiniaturized { new.window?.miniaturize(nil) } else { new.window?.order(.above, relativeTo: window.windowNumber) }
-        if isKey { new.window?.makeKey() }
-        window.close()
+        let new = make(folder, state: state, key: key, takingOver: window)
+        new.history = history
+        // The Quick Look panel does not notice by itself.
+        if QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible { panel.updateController() }
+        return new
     }
 
     // MARK: Opening
 
-    private func open(_ items: [FileItem]) {
+    /// The front folder window, if folders are to open in it.
+    private var reusableWindow: FolderWindowController? {
+        guard preferences.reusesWindow else { return nil }
+        return NSApp.orderedWindows.lazy.filter(\.isVisible).compactMap { $0.windowController as? FolderWindowController }
+            .first { [windows] in windows[$0.folder.standardizedFileURL.path] === $0 }
+    }
+
+    private func open(_ items: [FileItem], in controller: FolderWindowController?) {
         guard Self.agrees(toOpen: items.count, "items") else { return }
+        // Several folders cannot share a window.
+        let reused = preferences.reusesWindow && items.count == 1 ? controller : nil
         for item in items {
             // Looking first could wait for a lost server, with nothing to see meanwhile.
-            if item.isVolume { openFolder(item.url, from: iconFrame(of: item.url)) } else { open(item.url, from: iconFrame(of: item.url)) }
+            if item.isVolume { openFolder(item.url, in: reused, from: iconFrame(of: item.url)) } else { open(item.url, in: reused, from: iconFrame(of: item.url)) }
         }
     }
 
@@ -236,11 +261,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return board.writeObjects(urls as [NSURL]) && NSPerformService("Finder/Show Info", board)
     }
 
-    private func open(_ url: URL, from icon: CGRect? = nil) {
+    private func open(_ url: URL, in controller: FolderWindowController? = nil, from icon: CGRect? = nil) {
         Task {
             do {
                 switch try await ItemOpener.resolve(url) {
-                case .folder(let folder): openFolder(folder, from: icon)
+                case .folder(let folder): openFolder(folder, in: controller, from: icon)
                 case .launch(let file): _ = try await NSWorkspace.shared.open(file, configuration: NSWorkspace.OpenConfiguration())
                 }
             } catch {
@@ -254,10 +279,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         FolderPath.enclosing(url).flatMap { windows[$0.path]?.iconFrame(for: url) }
     }
 
-    /// `icon` is where the window should appear to come from.
-    func openFolder(_ folder: URL, from icon: CGRect? = nil, select item: URL? = nil, isSpring: Bool = false) {
+    enum Step { case visit, back, forward }
+
+    /// `controller` is one whose window should show the folder, unless another
+    /// window has it already. `icon` is where a new window should appear to come from.
+    func openFolder(_ folder: URL, in controller: FolderWindowController? = nil, _ step: Step = .visit, from icon: CGRect? = nil, select item: URL? = nil, isSpring: Bool = false) {
         let id = folder.standardizedFileURL.path
         if let existing = windows[id] {
+            // This is the latest choice, so an earlier one must not follow it.
+            if let window = controller?.window { turning[ObjectIdentifier(window)] = nil }
             if let item {
                 (existing.window as? ClassicWindow)?.setShaded(false)
                 existing.select([item])
@@ -267,6 +297,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         if let item { toSelect[id] = item }
+        let window = controller?.window
+        if let window { turning[ObjectIdentifier(window)] = id }
         guard opening.insert(id).inserted else { return }
         Task {
             let key = Task { await FolderKey.resolveAsync(folder) }
@@ -275,10 +307,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var state: FolderViewState?
             if let known { state = await store.state(for: known) }
             opening.remove(id)
+            if let window {
+                // Another folder may have been chosen meanwhile, or the window closed.
+                guard turning[ObjectIdentifier(window)] == id else { toSelect[id] = nil; return }
+                turning[ObjectIdentifier(window)] = nil
+                if let current = window.windowController as? FolderWindowController, windows[current.folder.standardizedFileURL.path] === current {
+                    turn(current, to: folder, step, id: id, state: state, key: key)
+                } else { toSelect[id] = nil }
+                return
+            }
             // The drag may have gone elsewhere or ended meanwhile.
             if isSpring, !springs.open.contains(id) { return }
             show(folder, id: id, state: state, key: key, icon: icon ?? iconFrame(of: folder), isSpring: isSpring)
         }
+    }
+
+    /// Shows another folder in a window that stays where it is.
+    private func turn(_ controller: FolderWindowController, to folder: URL, _ step: Step, id: String, state saved: FolderViewState?, key: Task<FolderKey?, Never>) {
+        (controller.window as? ClassicWindow)?.setShaded(false)
+        guard let window = controller.window, var state = saved ?? controller.state else { return }
+        if saved == nil {
+            state.frame = window.frame
+            state.expandedFolders = nil
+        }
+        var history = controller.history
+        // The way back may have changed since it was chosen.
+        switch step {
+        case .back where history.back?.standardizedFileURL.path == id: history.goBack()
+        case .forward where history.forward?.standardizedFileURL.path == id: history.goForward()
+        default: history.visit(folder)
+        }
+        // Carries on from the folder just left, if it is in this one.
+        let item = toSelect.removeValue(forKey: id) ?? controller.folder
+        let new = replace(controller, with: folder, state: state, key: key, history: history)
+        new?.select([item])
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
     }
 
     /// Opens a folder during a drag, until the drag goes elsewhere or ends.
@@ -308,14 +372,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Makes a window without showing it.
-    private func make(_ folder: URL, state: FolderViewState, key: Task<FolderKey?, Never>) -> FolderWindowController {
+    private func make(_ folder: URL, state: FolderViewState, key: Task<FolderKey?, Never>, takingOver window: ClassicWindow? = nil) -> FolderWindowController {
         let id = folder.standardizedFileURL.path
-        let controller = FolderWindowController(folder: folder, state: state, look: look, preferences: preferences, commands: commands, loader: loader)
+        let controller = FolderWindowController(folder: folder, state: state, look: look, preferences: preferences, commands: commands, loader: loader, takingOver: window)
         controller.connect(with: connector)
-        controller.onOpen = { [weak self] in self?.open($0) }
+        controller.onOpen = { [weak self, weak controller] in self?.open($0, in: controller) }
         controller.onOpenWith = { [weak self] in self?.open($0, with: $1) }
         controller.onInfo = { [weak self] in self?.showInfo($0) }
-        controller.onOpenFolder = { [weak self] in self?.openFolder($0) }
+        controller.onOpenFolder = { [weak self, weak controller] in self?.openFolder($0, in: self?.preferences.reusesWindow == true ? controller : nil) }
+        // These stay in the window even if the setting has been turned off since.
+        controller.onGoBack = { [weak self, weak controller] in if let controller, let back = controller.history.back { self?.openFolder(back, in: controller, .back) } }
+        controller.onGoForward = { [weak self, weak controller] in if let controller, let next = controller.history.forward { self?.openFolder(next, in: controller, .forward) } }
         controller.onSpring = { [weak self] in self?.spring($0) }
         controller.onDragEnter = { [weak self] in self?.springs.entered(id) }
         controller.onReceive = { [weak self] in self?.springs.dropped(on: id) }

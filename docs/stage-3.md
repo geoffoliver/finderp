@@ -3,9 +3,8 @@
 Expands Stage 3 of [plan.md](plan.md), which stays the authority on behaviour.
 Stage 3 is approved. Tests are written before the code they cover.
 
-**Status: 3a is built, tested and committed (2026-12-30). Geoff tried
-ejecting and it worked.
-3b is next. 3b and 3c are not started.**
+**Status: 3a and 3b are built, tested and tried by Geoff (2026-12-30).
+3c is next, and not started.**
 
 ## Pieces
 
@@ -39,19 +38,38 @@ Each ends with a working app and is a good place to clear.
   not meant for people.
 - Dragging a disk to the Trash ejects it, as on a classic Mac.
 
-## 3b: connecting (not started)
+## 3b: connecting
 
 - `Connect to Server…` (Cmd-K) in the Go menu: a plain macOS window like Go to
-  Folder, with an address, recent servers, and servers found nearby.
-- An address without a scheme means `smb://`. Never keep a password, or save one
-  that was typed in an address.
-- Mount with `NetFSMountURLAsync`, which shows macOS's own sign-in and share
-  windows. Error -128 means the person cancelled: say nothing. The returned mount
-  points are opened as windows.
-- Closing the window while connecting calls `NetFSMountURLCancel`. Its block is then
-  never called, so a waiting continuation must be resumed by us.
-- Bonjour: `_smb._tcp`, only while the window is open. `Info.plist` needs
-  `NSLocalNetworkUsageDescription` and `NSBonjourServices`.
+  Folder (`ServerWindowController`), with an address, up to 10 recent servers, and
+  servers found nearby. Clicking a server fills in the address, double-clicking
+  connects. Delete or a right-click removes a recent one.
+- `ServerAddress`: an address without a scheme means `smb://`, and Windows'
+  `\\server\share` works. `text`, which is shown and remembered, never has a
+  password. `url`, used only to connect, does if one was typed.
+- `ServerConnector` mounts with `NetFSMountURLAsync`, which shows macOS's own sign-in
+  and share windows. Error -128 means the person cancelled, so Finderp says nothing.
+  Whatever was mounted opens as windows. A share already connected just opens.
+- Closing the window while connecting calls `NetFSMountURLCancel`. macOS then never
+  calls back, so `MountRequest` answers instead.
+- `ServerBrowser` looks for `_smb._tcp` with Bonjour, only while the window is open.
+  This Mac is left out, because macOS will not connect to itself. If Finderp may not
+  use the local network, the list says where to allow it.
+- `AppDelegate` connects and browses only if given `.system` and `.bonjour`, as
+  `main.swift` does. So no window test can reach a real server.
+
+## Tried by hand (3b)
+
+Geoff tried 3b on 2026-12-30 and said everything works great, without saying which
+of these were covered: a real sign-in, choosing among several shares, a server chosen from
+Nearby (also one with spaces or dots in its name), macOS's question about the local
+network, closing the window during sign-in, a share already connected, a wrong
+password, and an address of a folder inside a share.
+
+## New windows can show the computer
+
+Asked for by Geoff, 2026-12-30. In Settings, "New windows show" offers the computer,
+under the Mac's own name.
 
 ## 3c: slow and lost connections (not started)
 
@@ -76,7 +94,7 @@ with an open document; and the free space in the strip.
 
 ## Checking
 
-`scripts/test.sh` runs everything (320 tests, about 30 seconds, mostly macOS
+`scripts/test.sh` runs everything (341 tests, about 30 seconds, mostly macOS
 detaching disk images). Tests that make disk images run in processes of their own,
 because they hold up others. That is the `disks` list, or `windows` for `EjectTests`.
 Neighbour detection was also checked on a real image with an HFS+ and an APFS volume.

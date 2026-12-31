@@ -414,6 +414,22 @@ extension WindowTests.FileCommandTests {
         finish()
     }
 
+    @Test func newWindowsCanShowTheComputer() throws {
+        let defaults = UserDefaults(suiteName: "FinderpTests-\(UUID())")!, first = Preferences(defaults: defaults)
+        let pane = GeneralSettings(first)
+        _ = pane.view
+        pane.refresh()
+        #expect((pane.folder.selectedItem?.representedObject as? URL)?.path == URL.homeDirectory.path)
+        let index = try #require(pane.folder.itemArray.firstIndex { $0.title == FolderPath.computer.displayName })
+        pane.folder.selectItem(at: index)
+        pane.folder.sendAction(pane.folder.action, to: pane.folder.target)
+        let second = Preferences(defaults: defaults), again = GeneralSettings(second)
+        #expect(FolderPath.isComputer(second.newWindowFolder))
+        _ = again.view
+        again.refresh()
+        #expect(again.folder.indexOfSelectedItem == index && again.folder.itemArray.filter { $0.title == pane.folder.itemArray[index].title }.count == 1)
+    }
+
     @Test func springSettingsAreRemembered() {
         let defaults = UserDefaults(suiteName: "FinderpTests-\(UUID())")!, first = Preferences(defaults: defaults)
         #expect(first.springsFolders && first.springDelay == 0.7)

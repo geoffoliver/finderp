@@ -49,6 +49,13 @@ final class Preferences {
         get { defaults.stringArray(forKey: "columns").map { Set($0.compactMap(SortKey.init)) } ?? [.modified, .size, .kind] }
         set { set(newValue.map(\.rawValue).sorted(), "columns") }
     }
+    /// Addresses, the latest first. `ServerAddress.text` leaves passwords out.
+    var recentServers: [String] { defaults.stringArray(forKey: "recentServers") ?? [] }
+
+    func rememberServer(_ address: String) { setServers([address] + recentServers.filter { $0.caseInsensitiveCompare(address) != .orderedSame }) }
+    func forgetServer(_ address: String) { setServers(recentServers.filter { $0 != address }) }
+    /// No window shows these all the time, so nothing is told of the change.
+    private func setServers(_ servers: [String]) { defaults.set(Array(servers.prefix(10)), forKey: "recentServers") }
 
     private func set(_ value: Any, _ key: String) {
         defaults.set(value, forKey: key)

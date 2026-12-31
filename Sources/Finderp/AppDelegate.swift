@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let preferences: Preferences
     private let store: WindowStateStore
     private let commands: FileCommands
+    private let connector: ServerConnector
+    private let browser: ServerBrowser
     /// By path.
     private(set) var windows: [String: FolderWindowController] = [:]
     private var opening: Set<String> = []
@@ -19,13 +21,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let springs = SpringFolders()
     private let progress: ProgressWindowController
     private lazy var goTo = GoToFolderController { [weak self] in await self?.go(to: $0) }
+    private lazy var servers = ServerWindowController(connector: connector, browser: browser, preferences: preferences) { [weak self] places in
+        places.forEach { self?.openFolder($0) }
+    }
 
     init(store: WindowStateStore = WindowStateStore(file: WindowStateStore.defaultFile), commands: FileCommands = .shared,
-         look: SkinAppearance = .shared, preferences: Preferences = .shared) {
+         look: SkinAppearance = .shared, preferences: Preferences = .shared, connector: ServerConnector = .none, browser: ServerBrowser = .none) {
         self.store = store
         self.commands = commands
         self.look = look
         self.preferences = preferences
+        self.connector = connector
+        self.browser = browser
         progress = ProgressWindowController(commands: commands)
         super.init()
         springs.close = { [weak self] in self?.windows[$0]?.window?.close() }
@@ -70,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func toggleHiddenFiles(_ sender: Any?) { preferences.showsHiddenFiles.toggle() }
     @objc func goToFolder(_ sender: Any?) { goTo.showWindow(sender) }
+    @objc func connectToServer(_ sender: Any?) { servers.showWindow(sender) }
     @objc func emptyTrash(_ sender: Any?) { Task { await commands.emptyTrash() } }
     // For when no window is open. Otherwise the window does it.
     @objc func undo(_ sender: Any?) { Task { await commands.undo() } }

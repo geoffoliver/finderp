@@ -66,7 +66,7 @@ class SettingsPane: NSViewController {
 
 final class GeneralSettings: SettingsPane {
     private let preferences: Preferences
-    private let folder = NSPopUpButton()
+    let folder = NSPopUpButton()
     let springs = NSButton(checkboxWithTitle: "Open folders when dragging over them", target: nil, action: nil)
     let springDelay = NSSlider(value: 0.7, minValue: 0.2, maxValue: 2, target: nil, action: nil)
 
@@ -98,7 +98,7 @@ final class GeneralSettings: SettingsPane {
         springDelay.doubleValue = preferences.springDelay
         springDelay.isEnabled = preferences.springsFolders
         let chosen = preferences.newWindowFolder, home = URL.homeDirectory
-        var choices = [URL(fileURLWithPath: "/"), home, home.appending(path: "Desktop"), home.appending(path: "Documents"), URL(fileURLWithPath: "/Applications")]
+        var choices = [FolderPath.computer, URL(fileURLWithPath: "/"), home, home.appending(path: "Desktop"), home.appending(path: "Documents"), URL(fileURLWithPath: "/Applications")]
         if !choices.contains(where: { $0.path == chosen.path }) { choices.append(chosen) }
         folder.removeAllItems()
         for url in choices {
@@ -108,7 +108,7 @@ final class GeneralSettings: SettingsPane {
         }
         folder.menu?.addItem(.separator())
         folder.menu?.addItem(withTitle: "Other…", action: nil, keyEquivalent: "")
-        folder.selectItem(at: choices.firstIndex { $0.path == chosen.path } ?? 1)
+        folder.selectItem(at: choices.firstIndex { $0.path == chosen.path } ?? 0)
     }
 
     @objc private func springsChanged() {

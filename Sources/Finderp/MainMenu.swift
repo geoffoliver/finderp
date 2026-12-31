@@ -81,6 +81,7 @@ enum MainMenu {
             item("Downloads", #selector(AppDelegate.goToPlace(_:)), "l", [.command, .option], home.appending(path: "Downloads")),
             place("Trash", TrashPlace.system.folder, ""), .separator(),
             item("Go to Folder…", #selector(AppDelegate.goToFolder(_:)), "g", [.command, .shift]),
+            item("Connect to Server…", #selector(AppDelegate.connectToServer(_:)), "k"),
         ])
         NSApp.windowsMenu = menu("Window", [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),

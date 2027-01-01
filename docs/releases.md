@@ -1,8 +1,14 @@
 # Ready-made downloads and updates
 
-**Status: Geoff approved the design on 2026-12-31. R1 and R2 are written and
-tried on Geoff's Mac up to notarizing; neither has run on GitHub yet. Next: push, get the
-tests passing there, then a trial tag `v0.0.1`, whose draft is thrown away. Then R3.**
+**Status: Geoff approved the design on 2026-12-31. R1 and R2 are done: a trial
+tag `v0.0.1` was tested, signed, notarized and drafted by GitHub in about six minutes, and macOS
+accepted the download as "Notarized Developer ID" (tag and draft since deleted). The Full Disk
+Access window is done, and Geoff found Finderp already in the list. R3 (Sparkle) is next; it
+needs Geoff to make Sparkle's key.**
+
+**Fonts** (Geoff, 2026-12-31): no lookalikes. The app still includes no fonts; the web page and
+README point to the repository's `fonts/` folder for people who want the original title bars.
+Without them, title bars use the macOS font. Write that text in R4, with the download.
 
 To try a release build here: `scripts/release.sh 0.1 --no-notarize`.
 

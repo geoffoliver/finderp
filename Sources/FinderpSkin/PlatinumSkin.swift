@@ -409,6 +409,7 @@ public final class PlatinumSkin: Skin {
         ]
         IconBrush.dot(IconBrush.shape(outer.map { (Double($0.0), Double($0.1)) }), in: rect, line: outline, fill: accentLight)
     }
+    public func drawDots(in rect: CGRect, inside: (Int, Int) -> Bool) { IconBrush.dot(in: rect, line: outline, fill: accentLight, inside: inside) }
 
     /// A small all-in-one Mac, in blocks one point wide in a 16 point icon.
     public func drawComputerIcon(in rect: CGRect) {

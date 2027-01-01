@@ -25,7 +25,18 @@ final class IconStore {
         return q
     }()
 
-    private init() { cache.countLimit = 4000 }
+    /// Changing these forgets the icons made from the old ones.
+    var pictures: IconPictures {
+        didSet {
+            drawings = [:]
+            cache.removeAllObjects()
+        }
+    }
+
+    init(pictures: IconPictures = .builtIn) {
+        self.pictures = pictures
+        cache.countLimit = 4000
+    }
 
     /// Returns something to show now. If a better icon has to be read from
     /// disk, `later` is called with it.
@@ -60,7 +71,7 @@ final class IconStore {
     func drawn(_ kind: Kind, size: CGFloat, skin: any Skin) -> NSImage {
         let key = Drawing(kind: kind, size: size, skin: skin.id)
         if let image = drawings[key] { return image }
-        let image = NSImage(size: CGSize(width: size, height: size), flipped: true) { rect in
+        let image = picture(kind, size: size, skin: skin) ?? NSImage(size: CGSize(width: size, height: size), flipped: true) { rect in
             MainActor.assumeIsolated {
                 switch kind {
                 case .folder: skin.drawFolderIcon(in: rect)
@@ -78,6 +89,32 @@ final class IconStore {
         }
         drawings[key] = image
         return image
+    }
+
+    /// The same icon made from a picture file, if there is one.
+    private func picture(_ kind: Kind, size: CGFloat, skin: any Skin) -> NSImage? {
+        func drawing(_ draw: @escaping @MainActor (CGRect) -> Void) -> NSImage {
+            NSImage(size: CGSize(width: size, height: size), flipped: true) { rect in
+                MainActor.assumeIsolated { draw(rect) }
+                return true
+            }
+        }
+        switch kind {
+        case .folder: return pictures.image("folder", size: size, skin: skin)
+        case .openFolder:
+            guard let inside = pictures.outline("folder", size: size, skin: skin) else { return nil }
+            return drawing { skin.drawDots(in: $0, inside: inside) }
+        case .folderAlias:
+            guard let folder = pictures.image("folder", size: size, skin: skin) else { return nil }
+            return drawing {
+                folder.draw(in: $0, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                skin.drawAliasBadge(in: $0)
+            }
+        case .disk: return pictures.image("disk", size: size, skin: skin)
+        case .server: return pictures.image("server", size: size, skin: skin)
+        case .computer: return pictures.image("computer", size: size, skin: skin)
+        case .trash(let isFull): return pictures.image(isFull ? "trash-full" : "trash-empty", size: size, skin: skin)
+        }
     }
 }
 

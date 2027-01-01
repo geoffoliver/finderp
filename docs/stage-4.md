@@ -317,12 +317,18 @@ outside the repository because they show Apple's artwork.
 - What differs from Platinum: no collapse box, the title bar has no icon, everything is flat
   white, and the scroll bar's box is one fixed size.
 
-## Later: icons from picture files
+## Icons from picture files
 
-Geoff asked on 2026-12-30 whether icons made in Photoshop could replace the drawn ones.
-Not built or decided. `IconStore.drawn` is the one place that makes the skin's icons, so it
-could use a PNG if there is one for that icon and size, and the drawing if not. To settle:
-whether they are built into the app or read from a folder that anyone can add to.
+Geoff asked on 2026-12-30 whether icons made in Photoshop could replace the drawn ones, and
+made five for Platinum on 2027-01-01. They tried them in a preview, at every size, and said
+it "looks great".
+
+- `icons/README.md` lists them. `build-app.sh` puts 256 pixel copies in the app's Resources.
+- `IconPictures` loads and scales them, and `IconStore.drawn` uses them where there are any.
+  Everything else is still drawn: System 7, the computer, and the alias arrow.
+- The open folder is the skin's dots in the outline of the folder's picture (`drawDots`).
+- Tests and `swift run` have no pictures, so they use the drawings. The web page's pictures
+  are made with the real ones.
 
 ## Checking
 

@@ -12,6 +12,8 @@ final class ActiveWindow: ClassicWindow {
 /// FINDERP_SITE names the folder to put them in.
 extension WindowTests.FileCommandTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["FINDERP_SITE"] != nil)) func picturesForTheWebPage() async throws {
+        // The app's own icons, which tests do not have.
+        IconStore.shared.pictures = IconPictures(folder: URL(fileURLWithPath: #filePath).appendingPathComponent("../../../icons").standardized)
         let top = base.appendingPathComponent("Summer Project")
         let files: [(String, Int, Double)] = [
             ("Drawings/Front.png", 184_000, 3), ("Drawings/Side.png", 143_000, 3), ("Drawings/Old/First.png", 91_000, 40), ("Letters/To Alice.txt", 2100, 12),

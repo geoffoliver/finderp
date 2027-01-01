@@ -127,6 +127,8 @@ public protocol Skin: AnyObject {
     func drawFolderIcon(in rect: CGRect)
     /// A folder that is already open in a window.
     func drawOpenFolderIcon(in rect: CGRect)
+    /// The same dots in another outline. `inside` takes whole points from the top left.
+    func drawDots(in rect: CGRect, inside: (Int, Int) -> Bool)
     func drawDiskIcon(in rect: CGRect)
     func drawServerIcon(in rect: CGRect)
     func drawComputerIcon(in rect: CGRect)

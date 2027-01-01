@@ -26,6 +26,14 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Framewor
 cp "$bin/Finderp" "$app/Contents/MacOS/Finderp"
 cp scripts/Info.plist "$app/Contents/Info.plist"
 cp finderp.icns "$app/Contents/Resources/finderp.icns"
+# Icons are never shown larger than 256 pixels. Any without a picture are drawn.
+mkdir -p "$app/Contents/Resources/Icons/platinum"
+for name in folder disk server trash-empty trash-full; do
+    picture=$app/Contents/Resources/Icons/platinum/$name.png
+    # sips reports success even if it could not read the picture.
+    sips -Z 256 "icons/platinum/$name.png" --out "$picture" >/dev/null
+    [ -s "$picture" ] || { echo "icons/platinum/$name.png is missing or cannot be read." >&2; exit 1; }
+done
 # macOS shows this in the About window.
 cp scripts/Credits.rtf "$app/Contents/Resources/Credits.rtf"
 sparkle=$app/Contents/Frameworks/Sparkle.framework

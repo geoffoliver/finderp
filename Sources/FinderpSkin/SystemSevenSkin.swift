@@ -279,6 +279,7 @@ public final class SystemSevenSkin: Skin {
     public func drawOpenFolderIcon(in rect: CGRect) {
         IconBrush.dot(SystemSevenIcon.folderShape(isTiny: rect.width <= 16), in: rect, line: color("#"), fill: color("L"))
     }
+    public func drawDots(in rect: CGRect, inside: (Int, Int) -> Bool) { IconBrush.dot(in: rect, line: color("#"), fill: color("L"), inside: inside) }
     public func drawDiskIcon(in rect: CGRect) { SystemSevenIcon.disk.draw(in: rect) }
     public func drawServerIcon(in rect: CGRect) { SystemSevenIcon.server.draw(in: rect) }
     public func drawComputerIcon(in rect: CGRect) { SystemSevenIcon.computer.draw(in: rect) }

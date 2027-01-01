@@ -562,7 +562,7 @@ final class IconCellView: NSView {
         }
     }
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     func show(_ item: FileItem, look: SkinAppearance, name: String, size: CGFloat, isSmall: Bool) {
         self.item = item

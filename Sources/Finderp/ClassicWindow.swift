@@ -583,7 +583,7 @@ final class ClassicFrameView: NSView {
         needsLayout = true
     }
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     /// The window without its shadow.
     private var frameRect: CGRect {
@@ -803,7 +803,7 @@ final class TitleBarBoxView: NSView {
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
         look.skin.drawBox(kind, in: bounds, pressed: isPressed)
@@ -845,7 +845,7 @@ final class GrowBoxView: NSView, ActivityDependent {
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     private var isPopUp: Bool { (window as? ClassicWindow)?.popUp != nil }
 

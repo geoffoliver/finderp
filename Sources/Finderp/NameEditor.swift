@@ -122,7 +122,7 @@ final class NameEditor: NSView, NSTextFieldDelegate {
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     /// Sizes the box to the text, staying inside the view as far as possible.
     func fit() {

@@ -892,7 +892,7 @@ final class FolderContainerView: NSView, ActivityDependent {
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     private var infoBar: CGRect { CGRect(x: 0, y: 0, width: bounds.width, height: look.skin.metrics.infoBarHeight) }
 
@@ -988,7 +988,7 @@ final class TravelButtonView: NSView, ActivityDependent {
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
         look.skin.drawTravelButton(in: bounds, forward: isForward, enabled: isEnabled && isInActiveWindow, pressed: isPressed)

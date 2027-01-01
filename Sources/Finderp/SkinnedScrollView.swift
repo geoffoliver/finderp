@@ -54,7 +54,7 @@ class SkinnedScroller: NSScroller, ActivityDependent {
     override class var isCompatibleWithOverlayScrollers: Bool { false }
     // AppKit asks the class, so this cannot vary by skin. Every skin so far uses 15.
     override class func scrollerWidth(for controlSize: NSControl.ControlSize, scrollerStyle: NSScroller.Style) -> CGFloat { 15 }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     // MARK: Geometry
 

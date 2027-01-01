@@ -264,11 +264,13 @@ a clear error, and the rest of the app stays responsive.
 
 ### Stage 5: Aqua and extras
 
+Aqua was tabled by Geoff on 2026-12-31. Its agreed design is in [aqua.md](aqua.md).
+
 Aqua skin (pinstripes, gel buttons, column view), then optional interface
 sounds, popup folder tabs, and skinned context menus. All artwork is drawn
 fresh.
 
-**Pop-up windows** (asked for by Geoff, 2026-12-30, and now next, ahead of Aqua). The brief is
+**Pop-up windows** (asked for by Geoff, 2026-12-30; done). The brief is
 [popup-windows.md](popup-windows.md). As in Mac OS 8 and 9, and shown in [popup-windows.png](reference/popup-windows.png):
 
 - View > as Pop-up Window, or dragging a window to the bottom of the screen, turns

@@ -5,7 +5,11 @@ import Testing
 /// Pop-up windows, held to a recording of Mac OS 9. "." is what shows behind.
 @MainActor @Suite struct PopUpSkinTests {
     let skin = PlatinumSkin()
-    let charcoal = ResolvedFont(font: NSFont(name: "Charcoal", size: 12)!, family: "Charcoal", requested: "Charcoal", smooth: false)
+    let charcoal: ResolvedFont
+
+    init() throws {
+        charcoal = ResolvedFont(font: try #require(NSFont(name: "Charcoal", size: 12)), family: "Charcoal", requested: "Charcoal", smooth: false)
+    }
 
     func levels(_ c: Canvas, _ y: Int, _ x: Range<Int>) -> String {
         x.map { let p = c.rgb($0, y); return p == [0, 0, 255] ? "." : p[0] == p[1] && p[1] == p[2] ? String(format: "%02X", p[0]) : "??" }.joined(separator: " ")
@@ -83,9 +87,9 @@ import Testing
     }
 
     /// System 7 had none, so there is nothing to match, only the skin's own metrics to keep to.
-    @Test func systemSevenHasItsOwn() {
+    @Test func systemSevenHasItsOwn() throws {
         let seven = SystemSevenSkin(), m = seven.metrics.popUp
-        let chicago = ResolvedFont(font: NSFont(name: "ChicagoBold", size: 12)!, family: "Chicago", requested: "Chicago", smooth: false, greysEdges: false)
+        let chicago = ResolvedFont(font: try #require(NSFont(name: "ChicagoBold", size: 12)), family: "Chicago", requested: "Chicago", smooth: false, greysEdges: false)
         let width = seven.popUpTabWidth("Documents", hasIcon: true, font: chicago)
         let tab = CGRect(x: m.tabInset, y: 0, width: width, height: m.tabHeight), body = CGRect(x: 0, y: m.tabHeight, width: 200, height: 60)
         let c = canvas(CGSize(width: 202, height: 80)) {
@@ -115,9 +119,9 @@ import Testing
     }
 
     /// Its tabs have no icon, so the whole tab is chosen as an icon's name would be.
-    @Test func systemSevensTabTurnsBlackUnderADrag() {
+    @Test func systemSevensTabTurnsBlackUnderADrag() throws {
         let seven = SystemSevenSkin(), tab = CGRect(x: 2, y: 0, width: 110, height: seven.metrics.popUp.tabHeight)
-        let chicago = ResolvedFont(font: NSFont(name: "ChicagoBold", size: 12)!, family: "Chicago", requested: "Chicago", smooth: false, greysEdges: false)
+        let chicago = ResolvedFont(font: try #require(NSFont(name: "ChicagoBold", size: 12)), family: "Chicago", requested: "Chicago", smooth: false, greysEdges: false)
         let c = canvas(CGSize(width: 120, height: 40)) {
             seven.drawPopUp(tab: tab, body: nil, active: true)
             seven.drawPopUpTitle("Documents", icon: nil, in: tab, font: chicago, active: true, isTarget: true)

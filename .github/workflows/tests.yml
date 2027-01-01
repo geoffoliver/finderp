@@ -19,5 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # The drawing is held to these fonts pixel by pixel.
-      - run: mkdir -p ~/Library/Fonts && cp fonts/*.ttf ~/Library/Fonts/
+      - run: |
+          swift scripts/install-test-fonts.swift fonts/Charcoal.ttf fonts/Chicago.ttf
+          swift -e 'import AppKit; for n in ["Charcoal", "ChicagoBold", "Geneva"] { let found = NSFont(name: n, size: 12) != nil; print(n, found); if !found { exit(1) } }'
       - run: scripts/test.sh

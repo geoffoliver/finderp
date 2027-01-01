@@ -1,0 +1,20 @@
+# Runs every test on each push to master and on pull requests. It uses no
+# secrets. A release runs it too, before anything is signed.
+name: Tests
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["site/**", "docs/**", "*.md"]
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/test.sh

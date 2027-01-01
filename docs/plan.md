@@ -60,7 +60,7 @@ Claude proposed these and Geoff did not object. They are easy to revisit.
 
 | Call | Reason |
 |---|---|
-| Name is "Finderp", bundle ID `local.finderp.Finderp` | From the folder name |
+| Name is "Finderp", bundle ID `me.geoffoliver.finderp` | From the folder name |
 | Each folder opens in its own window by default, with a setting to reuse one window with Back/Forward | The classic behaviour, with a modern option |
 | New windows open to the home folder | More useful daily than the disk root; make it a setting |
 | Real app and document icons, with classic icons for folders, disks and Trash | Apps stay recognisable; a "classic icons for everything" option can follow |

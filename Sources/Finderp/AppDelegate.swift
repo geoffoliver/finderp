@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The folder last chosen for each window that is about to show another.
     private var turning: [ObjectIdentifier: String] = [:]
     /// Items to select in windows that are still opening.
-    private var toSelect: [String: URL] = [:]
+    private var toSelect: [String: [URL]] = [:]
     private lazy var settings = SettingsWindowController(look: look, preferences: preferences, diskAccess: diskAccess, updates: updates)
     let springs = SpringFolders()
     private let progress: ProgressWindowController
@@ -105,7 +105,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        urls.forEach { open($0) }
+        if hasRestored { receive(urls) } else { handed += urls }
+    }
+
+    /// Opens folders and shows anything else in its folder. These come from the
+    /// `finderp` command, which should never start other apps.
+    private func receive(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        // All looked at together, as each may have to wait for a server.
+        let found = urls.map { url in (url, Task { try await ItemOpener.resolve(url) }) }
+        Task {
+            var folders: [URL] = [], items: [String: [URL]] = [:], missing: [(URL, any Error)] = []
+            func add(_ folder: URL) { if !folders.contains(where: { $0.path == folder.path }) { folders.append(folder) } }
+            for (url, target) in found {
+                do {
+                    if case .folder(let folder) = try await target.value { add(folder.standardizedFileURL); continue }
+                } catch OpenError.missing(let name) {
+                    missing.append((url, OpenError.missing(name: name)))
+                    continue
+                } catch {}
+                // An alias that leads nowhere can still be shown.
+                guard let folder = FolderPath.enclosing(url) else { continue }
+                add(folder)
+                items[folder.path, default: []].append(url)
+            }
+            if Self.agrees(toOpen: folders.count, "windows") {
+                for folder in folders { openFolder(folder, select: items[folder.path] ?? []) }
+            }
+            for (url, error) in missing { Self.explain(url.nameWithoutDisk, error) }
+        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -133,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func connectToServer(_ sender: Any?) { servers.showWindow(sender) }
     @objc func find(_ sender: Any?) { finder.show(from: (NSApp.mainWindow?.windowController as? FolderWindowController)?.folder) }
     /// Shows an item in its folder.
-    func showFound(_ item: FileItem) { openFolder(DirectoryLoader.shownFolder(for: item.url.deletingLastPathComponent()), in: reusableWindow, select: item.url) }
+    func showFound(_ item: FileItem) { openFolder(DirectoryLoader.shownFolder(for: item.url.deletingLastPathComponent()), in: reusableWindow, select: [item.url]) }
     @objc func emptyTrash(_ sender: Any?) { Task { await commands.emptyTrash() } }
     // For when no window is open. Otherwise the window does it.
     @objc func undo(_ sender: Any?) { Task { await commands.undo() } }
@@ -160,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             switch try await TypedPath.resolve(typed, from: front ?? .homeDirectory) {
             case .folder(let folder): openFolder(folder, in: reusableWindow)
-            case .item(let item): if let folder = FolderPath.enclosing(item) { openFolder(folder, in: reusableWindow, select: item) }
+            case .item(let item): if let folder = FolderPath.enclosing(item) { openFolder(folder, in: reusableWindow, select: [item]) }
             }
             return nil
         } catch { return error.localizedDescription }
@@ -339,6 +367,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Folders whose windows have yet to come back, by path.
     private var returning: [String] = []
     private var isQuitting = false
+    /// What macOS asked to open before the old windows were back, which would cover it.
+    private var handed: [URL] = []
+    private var hasRestored = false
 
     /// Brings back the windows that were there when Finderp quit, with tabs
     /// closed. Opens a new window if that leaves no ordinary one.
@@ -360,9 +391,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if let back = bringBack(id, await saved.value), !back.isPopUp { front = back }
                 } else { Task { bringBack(id, await saved.value) } }
             }
+            hasRestored = true
+            defer {
+                receive(handed)
+                handed = []
+            }
             // Something may have been opened meanwhile.
             guard isFirst, opening.isEmpty else { return }
-            if let front { front.window?.makeKeyAndOrderFront(nil) } else if windows.values.allSatisfy(\.isPopUp) { openFolder(preferences.newWindowFolder) }
+            if let front { front.window?.makeKeyAndOrderFront(nil) } else if handed.isEmpty, windows.values.allSatisfy(\.isPopUp) { openFolder(preferences.newWindowFolder) }
         }
     }
 
@@ -399,21 +435,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// `controller` is one whose window should show the folder, unless another
     /// window has it already. `icon` is where a new window should appear to come from.
-    func openFolder(_ folder: URL, in controller: FolderWindowController? = nil, _ step: Step = .visit, from icon: CGRect? = nil, select item: URL? = nil, isSpring: Bool = false, leaving parent: FolderWindowController? = nil) {
+    func openFolder(_ folder: URL, in controller: FolderWindowController? = nil, _ step: Step = .visit, from icon: CGRect? = nil, select items: [URL] = [], isSpring: Bool = false, leaving parent: FolderWindowController? = nil) {
         let id = folder.standardizedFileURL.path
         if let existing = windows[id] {
             // This is the latest choice, so an earlier one must not follow it.
             if let window = controller?.window { turning[ObjectIdentifier(window)] = nil }
-            if let item {
+            if !items.isEmpty {
                 (existing.window as? ClassicWindow)?.setShaded(false)
-                existing.select([item])
+                existing.select(items)
             }
             if existing.isPopUp { (existing.window as? ClassicWindow)?.setShaded(false) }
             existing.window?.deminiaturize(nil)
             existing.window?.makeKeyAndOrderFront(nil)
             return
         }
-        if let item { toSelect[id] = item }
+        if !items.isEmpty { toSelect[id] = items }
         let window = controller?.window
         if let window { turning[ObjectIdentifier(window)] = id }
         guard opening.insert(id).inserted else { return }
@@ -459,9 +495,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         default: history.visit(folder)
         }
         // Carries on from the folder just left, if it is in this one.
-        let item = toSelect.removeValue(forKey: id) ?? controller.folder
+        let items = toSelect.removeValue(forKey: id) ?? [controller.folder]
         let new = replace(controller, with: folder, state: state, key: key, history: history)
-        new?.select([item])
+        new?.select(items)
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
     }
@@ -493,11 +529,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func show(_ folder: URL, id: String, state: FolderViewState?, key: Task<FolderKey?, Never>, icon: CGRect?, isSpring: Bool) {
         var state = state ?? FolderViewState(frame: nextFrame())
         state.frame = reachable(state.frame)
-        let item = toSelect.removeValue(forKey: id)
-        if item != nil || isSpring { state.isShaded = false }
+        let items = toSelect.removeValue(forKey: id) ?? []
+        if !items.isEmpty || isSpring { state.isShaded = false }
         state.popUp?.isOpen = true
         let controller = make(folder, state: state, key: key)
-        if let item { controller.select([item]) }
+        controller.select(items)
         if !controller.isPopUp { lastOrigin = CGPoint(x: state.frame.minX, y: state.frame.maxY) }
         ZoomRects.run(icon: icon, window: controller.window?.frame ?? state.frame) { [weak self, weak controller] in
             guard isSpring else { controller?.window?.makeKeyAndOrderFront(nil); return }

@@ -75,6 +75,9 @@ final class GeneralSettings: SettingsPane {
     let checksForUpdates = NSButton(checkboxWithTitle: "Check for updates automatically", target: nil, action: nil)
     let accessState = NSTextField(labelWithString: "")
     let accessButton = NSButton(title: "Open System Settings…", target: nil, action: nil)
+    private let command: TerminalCommand
+    let commandState = NSTextField(labelWithString: "")
+    let commandButton = NSButton(title: "Install", target: nil, action: nil)
     let folder = NSPopUpButton()
     let reuses = NSButton(checkboxWithTitle: "Uses the same window", target: nil, action: nil)
     let collapses = NSButton(checkboxWithTitle: "Collapses the window", target: nil, action: nil)
@@ -82,7 +85,8 @@ final class GeneralSettings: SettingsPane {
     let springs = NSButton(checkboxWithTitle: "Open folders when dragging over them", target: nil, action: nil)
     let springDelay = NSSlider(value: 0.7, minValue: 0.2, maxValue: 2, target: nil, action: nil)
 
-    init(_ preferences: Preferences, diskAccess: DiskAccess = .granted, updates: Updates? = nil) {
+    init(_ preferences: Preferences, diskAccess: DiskAccess = .granted, updates: Updates? = nil, command: TerminalCommand = .system) {
+        self.command = command
         self.preferences = preferences
         self.diskAccess = diskAccess
         self.updates = updates
@@ -115,6 +119,10 @@ final class GeneralSettings: SettingsPane {
         accessButton.target = self
         accessButton.action = #selector(openAccess)
         row("Full Disk Access:", [accessState, accessButton])
+        commandButton.target = self
+        commandButton.action = #selector(installCommand)
+        commandButton.toolTip = "Then “finderp .” in Terminal opens the current folder."
+        row("Terminal command:", [commandState, commandButton])
         if updates != nil {
             checksForUpdates.target = self
             checksForUpdates.action = #selector(updatesChanged)
@@ -127,7 +135,34 @@ final class GeneralSettings: SettingsPane {
     override func viewWillAppear() {
         super.viewWillAppear()
         showAccess()
+        showCommand()
         showUpdates()
+    }
+
+    private func showCommand() {
+        let state = command.state
+        commandState.stringValue = switch state {
+        case .missing: "Not installed"
+        case .installed: "finderp"
+        case .elsewhere: "Opens another copy of Finderp"
+        case .taken: "Another program is named finderp"
+        }
+        commandButton.title = state == .installed ? "Installed" : "Install"
+        commandButton.isEnabled = state != .installed && state != .taken
+    }
+
+    @objc private func installCommand() {
+        do { try command.install() } catch { explain("The finderp command was not installed.", error.localizedDescription) }
+        showCommand()
+    }
+
+    /// Replaced in tests.
+    var explain: (String, String) -> Void = { message, info in
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = message
+        alert.informativeText = info
+        alert.runModal()
     }
 
     private func showUpdates() { checksForUpdates.state = updates?.isAutomatic() == true ? .on : .off }
@@ -143,6 +178,7 @@ final class GeneralSettings: SettingsPane {
         springDelay.doubleValue = preferences.springDelay
         springDelay.isEnabled = preferences.springsFolders
         showAccess()
+        showCommand()
         showUpdates()
         let chosen = preferences.newWindowFolder, home = URL.homeDirectory
         var choices = [FolderPath.computer, URL(fileURLWithPath: "/"), home, home.appending(path: "Desktop"), home.appending(path: "Documents"), URL(fileURLWithPath: "/Applications")]

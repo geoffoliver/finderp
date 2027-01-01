@@ -26,6 +26,9 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Framewor
 cp "$bin/Finderp" "$app/Contents/MacOS/Finderp"
 cp scripts/Info.plist "$app/Contents/Info.plist"
 cp finderp.icns "$app/Contents/Resources/finderp.icns"
+# The finderp command for Terminal, which Settings links to.
+mkdir -p "$app/Contents/Resources/bin"
+cp scripts/finderp "$app/Contents/Resources/bin/finderp"
 # Icons are never shown larger than 256 pixels. Any without a picture are drawn.
 mkdir -p "$app/Contents/Resources/Icons/platinum"
 for name in folder disk server trash-empty trash-full; do

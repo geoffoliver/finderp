@@ -1,0 +1,27 @@
+#!/bin/sh
+# Opens folders in Finderp, and shows files in theirs: finderp [path ...]
+# With no path, it opens the current folder.
+#
+# This is inside Finderp.app, and run through a link to it.
+self=$(readlink -f "$0")
+app=${self%/Contents/*}
+[ $# -gt 0 ] || set -- .
+status=0
+# The list is fixed when the loop starts, so the paths that exist can replace it.
+for path do
+    shift
+    case $path in
+        /*) full=$path ;;
+        # Also keeps a leading dash from looking like an option.
+        *) full=$PWD/$path ;;
+    esac
+    if [ -n "$path" ] && [ -e "$full" ]; then
+        set -- "$@" "$full"
+    else
+        printf 'finderp: There is nothing at “%s”.\n' "$path" >&2
+        status=1
+    fi
+done
+[ $# -gt 0 ] || exit 1
+/usr/bin/open -a "$app" "$@" || status=1
+exit "$status"

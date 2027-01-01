@@ -49,6 +49,8 @@ public final class FolderModel {
     private var lastNews = ContinuousClock.now
     /// Whether `items` are the whole folder, as it once was.
     private var hasLoaded = false
+    /// Whether something here was renamed or moved since `items` were read.
+    private(set) var isOutdated = false
 
     public init(url: URL, sortOrder: FolderSort = FolderSort(), loader: DirectoryLoader = DirectoryLoader()) {
         self.url = url
@@ -210,8 +212,10 @@ public final class FolderModel {
         watch()
     }
 
-    /// Starts again if a reading is under way, since it may be older than a change just made.
+    /// Call after renaming or moving something here. Starts again if a reading
+    /// is under way, since it may be older than the change.
     func restartReading() {
+        isOutdated = true
         guard task != nil else { return }
         endReading()
         reload()
@@ -245,6 +249,7 @@ public final class FolderModel {
     private func finish(_ new: [FileItem]?, phase newPhase: Phase) {
         let sorted = new.map { sortOrder.sorted(sized($0)) } ?? items
         if new != nil { hasLoaded = newPhase == .loaded }
+        if newPhase == .loaded { isOutdated = false }
         watchdog?.cancel()
         watchdog = nil
         let changed = sorted != items || newPhase != phase

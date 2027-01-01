@@ -214,6 +214,22 @@ import Testing
         tree.stop()
     }
 
+    /// Sorting, folder sizes and free space all show the old list again.
+    @Test func showingTheOldListAgainDoesNotCollapseARenamedFolder() async throws {
+        let t = try TemporaryFolder()
+        let old = try t.folder("a"); try t.file("a/x")
+        let tree = try await open(t, expanded: ["a"])
+        try await wait("not restored") { outline(tree) == ["a", ".x"] && !tree.isBusy }
+        let new = t.url.appendingPathComponent("c")
+        try FileManager.default.moveItem(at: old, to: new)
+        tree.relocate(old, to: new)
+        tree.root.onChange?()
+        #expect(tree.expandedFolders == ["c"])
+        tree.refresh([t.url.path])
+        try await wait("collapsed") { outline(tree) == ["c", ".x"] }
+        tree.stop()
+    }
+
     /// A reading that began before the rename does not have the new name.
     @Test func aReadingAlreadyUnderWayDoesNotCollapseARenamedFolder() async throws {
         let t = try TemporaryFolder(), isHeld = Mutex(false), started = Mutex(false), hold = DispatchSemaphore(value: 0)

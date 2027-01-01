@@ -369,13 +369,13 @@ public final class FolderTree {
     }
 
     private func rootChanged() {
-        topNodes = update(topNodes, with: root.items, in: root.url, prefix: "", depth: 0, isComplete: root.phase == .loaded)
+        topNodes = update(topNodes, with: root.items, in: root.url, prefix: "", depth: 0, isComplete: root.phase == .loaded && !root.isOutdated)
         notify()
     }
 
     private func contentsChanged(_ node: Node) {
         guard let model = node.model else { return }
-        node.contents = update(node.contents, with: model.items, in: model.url, prefix: node.key + "/", depth: node.depth + 1, isComplete: model.phase == .loaded)
+        node.contents = update(node.contents, with: model.items, in: model.url, prefix: node.key + "/", depth: node.depth + 1, isComplete: model.phase == .loaded && !model.isOutdated)
         switch model.phase {
         case .loaded: node.setNote(nil)
         case .failed(let message, _), .disconnected(let message, _): node.setNote(.failed(message))
@@ -403,7 +403,7 @@ public final class FolderTree {
             return node
         }
         known.values.forEach(close)
-        // Only a complete reading shows that a folder is really gone.
+        // Only a complete reading, newer than any rename, shows that a folder is really gone.
         if isComplete, !remembered.isEmpty {
             let folders = Set(new.lazy.filter(\.isExpandable).map(\.key))
             remembered = remembered.filter { key in

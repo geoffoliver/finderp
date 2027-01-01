@@ -311,6 +311,19 @@ skin needs to be able to change.
   shadow, and dimmed or selected items.
 - Choose the colours with Geoff from pictures before building it.
 
+### To do: open a folder from Terminal
+
+Asked for by Geoff, 2027-01-01: `finderp .` or `finderp ~/Work` opens that folder in Finderp.
+
+- The app can already be handed folders (`AppDelegate.application(_:open:)`), so a small
+  script that runs `open -b me.geoffoliver.finderp` with the paths may be enough. Not tried.
+- The script goes inside the app, so updates keep it current, with a link to it in a folder
+  on the `PATH`, such as `/usr/local/bin`. That can need an administrator's password.
+- A button in Settings could make the link. The README would say how to do it by hand.
+- To settle: what `finderp` alone does (suggested: the current folder), and what a file does
+  (suggested: show it selected in its folder, not open it). Several folders, names with spaces
+  or a leading dash, and a path that does not exist should all work or say what is wrong.
+
 ### Later: a web page
 
 Asked for by Geoff, 2026-12-30, in case other people want to play with Finderp. A

@@ -1,7 +1,7 @@
 # Opening folders from Terminal
 
 **Status: built and tested on 2027-01-01, as approved by Geoff that day ("sounds like a great
-plan"). Not yet tried by Geoff.**
+plan"), and released in 0.2. Geoff has not yet said how the Install button went.**
 
 `finderp .` or `finderp ~/Work` opens that folder in Finderp.
 

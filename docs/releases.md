@@ -18,6 +18,8 @@ and delete both releases and tags.
 README point to the repository's `fonts/` folder for people who want the original title bars.
 Without them, title bars use the macOS font.
 
+**0.2** was published on 2027-01-01 by Claude, with Geoff's go-ahead for that release.
+
 To try a release build here: `scripts/release.sh 0.1 --no-notarize`.
 
 ## What and why

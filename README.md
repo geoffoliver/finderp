@@ -15,6 +15,19 @@ installed on your Mac, chosen in Settings.
 
 > There's some extras in the [`fonts`](fonts) folder to make the experience extra nice :-)
 
+## From Terminal
+
+    finderp             # open the current folder
+    finderp ~/Work      # open another, or several
+    finderp notes.txt   # show a file in its folder
+
+To add the command, click Install beside "Terminal command" in Settings. Or by hand:
+
+    sudo mkdir -p /usr/local/bin
+    sudo ln -s /Applications/Finderp.app/Contents/Resources/bin/finderp /usr/local/bin/finderp
+
+To remove it, `sudo rm /usr/local/bin/finderp`.
+
 ## Credits
 
 Inspired by [Classic Mac Finder](https://classicmacfinder.com) by Ben Szymanski.

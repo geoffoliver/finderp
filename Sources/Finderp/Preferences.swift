@@ -93,6 +93,12 @@ final class Preferences {
         set { if newValue != openFolders { defaults.set(newValue, forKey: "openFolders") } }
     }
 
+    /// Whether someone chose to go without Full Disk Access, so as not to ask at every start.
+    var declinedDiskAccess: Bool {
+        get { defaults.bool(forKey: "declinedDiskAccess") }
+        set { defaults.set(newValue, forKey: "declinedDiskAccess") }
+    }
+
     private func set(_ value: Any, _ key: String) {
         defaults.set(value, forKey: key)
         NotificationCenter.default.post(name: .preferencesDidChange, object: self)

@@ -4,11 +4,11 @@ import FinderpSkin
 
 /// An ordinary macOS settings window. Skins do not apply to it.
 final class SettingsWindowController: NSWindowController {
-    init(look: SkinAppearance, preferences: Preferences) {
+    init(look: SkinAppearance, preferences: Preferences, diskAccess: DiskAccess = .granted) {
         let tabs = NSTabViewController()
         tabs.tabStyle = .toolbar
         let panes: [(String, String, NSViewController)] = [
-            ("General", "gearshape", GeneralSettings(preferences)),
+            ("General", "gearshape", GeneralSettings(preferences, diskAccess: diskAccess)),
             ("Views", "square.grid.2x2", ViewSettings(preferences)),
             ("Appearance", "paintbrush", AppearanceSettings(look)),
         ]
@@ -66,6 +66,9 @@ class SettingsPane: NSViewController {
 
 final class GeneralSettings: SettingsPane {
     private let preferences: Preferences
+    private let diskAccess: DiskAccess
+    let accessState = NSTextField(labelWithString: "")
+    let accessButton = NSButton(title: "Open System Settings…", target: nil, action: nil)
     let folder = NSPopUpButton()
     let reuses = NSButton(checkboxWithTitle: "Uses the same window", target: nil, action: nil)
     let collapses = NSButton(checkboxWithTitle: "Collapses the window", target: nil, action: nil)
@@ -73,8 +76,9 @@ final class GeneralSettings: SettingsPane {
     let springs = NSButton(checkboxWithTitle: "Open folders when dragging over them", target: nil, action: nil)
     let springDelay = NSSlider(value: 0.7, minValue: 0.2, maxValue: 2, target: nil, action: nil)
 
-    init(_ preferences: Preferences) {
+    init(_ preferences: Preferences, diskAccess: DiskAccess = .granted) {
         self.preferences = preferences
+        self.diskAccess = diskAccess
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -101,7 +105,20 @@ final class GeneralSettings: SettingsPane {
         springDelay.widthAnchor.constraint(equalToConstant: 160).isActive = true
         row("Spring-loaded folders:", [springs])
         row("Delay:", [NSTextField(labelWithString: "Short"), springDelay, NSTextField(labelWithString: "Long")])
+        accessButton.target = self
+        accessButton.action = #selector(openAccess)
+        row("Full Disk Access:", [accessState, accessButton])
+        // It changes only in System Settings, so look again on coming back.
+        NotificationCenter.default.addObserver(self, selector: #selector(showAccess), name: NSApplication.didBecomeActiveNotification, object: nil)
     }
+
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        showAccess()
+    }
+
+    @objc private func openAccess() { diskAccess.openSettings() }
+    @objc private func showAccess() { accessState.stringValue = diskAccess.isOn() ? "On" : "Off" }
 
     override func refresh() {
         reuses.state = preferences.reusesWindow ? .on : .off
@@ -110,6 +127,7 @@ final class GeneralSettings: SettingsPane {
         springs.state = preferences.springsFolders ? .on : .off
         springDelay.doubleValue = preferences.springDelay
         springDelay.isEnabled = preferences.springsFolders
+        showAccess()
         let chosen = preferences.newWindowFolder, home = URL.homeDirectory
         var choices = [FolderPath.computer, URL(fileURLWithPath: "/"), home, home.appending(path: "Desktop"), home.appending(path: "Documents"), URL(fileURLWithPath: "/Applications")]
         if !choices.contains(where: { $0.path == chosen.path }) { choices.append(chosen) }

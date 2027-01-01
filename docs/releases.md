@@ -49,6 +49,12 @@ leaks, or if an update interrupts a copy.
   nor the setting. Otherwise an update would replace someone's own build.
 - Credits name Sparkle and its licence.
 
+- **Full Disk Access** (Geoff's idea, 2026-12-31). Opening windows at the start made macOS ask
+  about each place in turn, so `DiskAccessController` asks for access to everything first.
+  macOS allows that only in System Settings, so the window opens the right page and watches
+  for the change. Not Now is remembered; Settings has a button for later. Access is tested by
+  reading macOS's own permission list, which only Full Disk Access allows.
+
 ### Building
 
 - `scripts/build-app.sh` keeps working as now, and also puts Sparkle's framework in the

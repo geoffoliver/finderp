@@ -961,9 +961,7 @@ final class FolderContainerView: NSView, ActivityDependent {
     }
 
     @objc private func retry() { onRetry?() }
-    @objc private func openPrivacySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(url) }
-    }
+    @objc private func openPrivacySettings() { DiskAccess.system.openSettings() }
 }
 
 /// The Back or Forward button in the strip.

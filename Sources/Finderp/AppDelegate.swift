@@ -14,6 +14,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let browser: ServerBrowser
     /// Tests give one that knows of pretend servers.
     private let loader: DirectoryLoader?
+    private let diskAccess: DiskAccess
+    /// Shown at the start, before any folder is read.
+    private(set) var accessRequest: DiskAccessController?
     /// By path.
     private(set) var windows: [String: FolderWindowController] = [:]
     private var opening: Set<String> = []
@@ -22,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var turning: [ObjectIdentifier: String] = [:]
     /// Items to select in windows that are still opening.
     private var toSelect: [String: URL] = [:]
-    private lazy var settings = SettingsWindowController(look: look, preferences: preferences)
+    private lazy var settings = SettingsWindowController(look: look, preferences: preferences, diskAccess: diskAccess)
     let springs = SpringFolders()
     private let progress: ProgressWindowController
     private lazy var goTo = GoToFolderController { [weak self] in await self?.go(to: $0) }
@@ -40,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     init(store: WindowStateStore = WindowStateStore(file: WindowStateStore.defaultFile), commands: FileCommands = .shared,
          look: SkinAppearance = .shared, preferences: Preferences = .shared, connector: ServerConnector = .none, browser: ServerBrowser = .none,
-         loader: DirectoryLoader? = nil) {
+         loader: DirectoryLoader? = nil, diskAccess: DiskAccess = .granted) {
         self.store = store
         self.commands = commands
         self.look = look
@@ -48,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.connector = connector
         self.browser = browser
         self.loader = loader
+        self.diskAccess = diskAccess
         progress = ProgressWindowController(commands: commands)
         super.init()
         springs.close = { [weak self] in
@@ -67,8 +71,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) { NSApp.mainMenu = MainMenu.build() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        restoreWindows()
+        start()
         NSApp.activate()
+    }
+
+    /// Opening folders makes macOS ask about each place in turn, so access to
+    /// all of them is asked for first.
+    func start() {
+        guard !preferences.declinedDiskAccess, !diskAccess.isOn() else { return restoreWindows() }
+        let request = DiskAccessController(access: diskAccess) { [weak self] declined in
+            guard let self else { return }
+            accessRequest = nil
+            // Quitting closes the window too, which is not an answer.
+            guard !isQuitting else { return }
+            if declined { preferences.declinedDiskAccess = true }
+            restoreWindows()
+        }
+        accessRequest = request
+        request.window?.makeKeyAndOrderFront(nil)
     }
 
     /// macOS closes every window after this, which must not empty the list.
@@ -364,7 +384,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Notes which folders have windows, for the next start. The front one is last.
     private func listWindows() {
-        guard !isQuitting else { return }
+        // Until the last windows are back, the list still holds them.
+        guard !isQuitting, accessRequest == nil else { return }
         let order = Dictionary(NSApp.orderedWindows.enumerated().map { (ObjectIdentifier($1), $0) }, uniquingKeysWith: min)
         func depth(_ controller: FolderWindowController) -> Int { controller.window.flatMap { order[ObjectIdentifier($0)] } ?? -1 }
         let shown = windows.map { (id: $0, depth: depth($1)) }.sorted { ($0.depth, $0.id) > ($1.depth, $1.id) }.map(\.id)

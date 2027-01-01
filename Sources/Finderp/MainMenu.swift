@@ -3,7 +3,7 @@ import FinderpCore
 
 @MainActor
 enum MainMenu {
-    static func build() -> NSMenu {
+    static func build(canUpdate: Bool = false) -> NSMenu {
         let main = NSMenu()
         func menu(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
             let menu = NSMenu(title: title)
@@ -28,7 +28,9 @@ enum MainMenu {
         typealias Folder = FolderWindowController
 
         _ = menu("Finderp", [
-            item("About Finderp", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), .separator(),
+            item("About Finderp", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+        ] + (canUpdate ? [item("Check for Updates…", #selector(AppDelegate.checkForUpdates(_:)))] : []) + [
+            .separator(),
             item("Settings…", #selector(AppDelegate.showSettings(_:)), ","), .separator(),
             item("Hide Finderp", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),

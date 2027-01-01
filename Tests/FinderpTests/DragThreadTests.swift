@@ -19,8 +19,7 @@ extension WindowTests.FileCommandTests {
         w.contentView?.layoutSubtreeIfNeeded()
         let all = views(in: try #require(w.contentView)), expected = all.map(\.isFlipped)
         #expect(all.count > 15)
-        nonisolated(unsafe) let asked = all
-        let answers = await Task.detached { asked.map { ($0 as NSObject).value(forKey: "flipped") as? Bool } }.value
+        let answers = await Task.detached { all.map { ($0 as NSObject).value(forKey: "flipped") as? Bool } }.value
         #expect(answers == expected)
         app.windows.values.forEach { $0.window?.close() }
     }

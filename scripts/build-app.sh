@@ -12,21 +12,34 @@ cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 version=${FINDERP_VERSION:-}
 
+build=.build
 set -- -c release --product Finderp
-if [ -n "$version" ]; then set -- "$@" --arch arm64 --arch x86_64 --scratch-path .build/universal; fi
+if [ -n "$version" ]; then
+    build=.build/universal
+    set -- "$@" --arch arm64 --arch x86_64 --scratch-path "$build"
+fi
 swift build "$@"
 bin=$(swift build "$@" --show-bin-path)
 app=build/Finderp.app
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 cp "$bin/Finderp" "$app/Contents/MacOS/Finderp"
 cp scripts/Info.plist "$app/Contents/Info.plist"
 cp finderp.icns "$app/Contents/Resources/finderp.icns"
 # macOS shows this in the About window.
 cp scripts/Credits.rtf "$app/Contents/Resources/Credits.rtf"
+sparkle=$app/Contents/Frameworks/Sparkle.framework
+cp "$build/artifacts/sparkle/Sparkle/LICENSE" "$app/Contents/Resources/Sparkle License.txt"
+ditto "$bin/Sparkle.framework" "$sparkle"
+# Only sandboxed apps use these.
+rm -rf "$sparkle/XPCServices" "$sparkle/Versions/B/XPCServices"
 if [ -n "$version" ]; then
     plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
     plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+    # Without these there is no Check for Updates: an update would replace a
+    # copy that someone built themselves.
+    plutil -insert SUFeedURL -string "$FINDERP_FEED" "$app/Contents/Info.plist"
+    plutil -insert SUPublicEDKey -string "$FINDERP_UPDATE_KEY" "$app/Contents/Info.plist"
 fi
 
 identity=${FINDERP_SIGN_IDENTITY:-}
@@ -39,8 +52,12 @@ if [ -z "$identity" ]; then
 fi
 # The hardened runtime, which Apple requires of downloads, blocks asking Finder
 # to empty the Trash unless the entitlements allow it.
-set -- --force --sign "$identity" --options runtime --entitlements scripts/Finderp.entitlements
+# It also loads only frameworks of the same signer, which ad hoc signing has not.
+set -- --force --sign "$identity"
+if [ "$identity" != - ]; then set -- "$@" --options runtime; fi
 if [ -n "$version" ]; then set -- "$@" --timestamp; fi
-codesign "$@" "$app"
-codesign --verify --strict "$app"
+# Each signature covers what is inside, so the innermost come first.
+for part in "$sparkle/Versions/B/Autoupdate" "$sparkle/Versions/B/Updater.app" "$sparkle"; do codesign "$@" "$part"; done
+codesign "$@" --entitlements scripts/Finderp.entitlements "$app"
+codesign --verify --deep --strict "$app"
 echo "Built $app"

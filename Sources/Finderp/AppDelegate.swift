@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Tests give one that knows of pretend servers.
     private let loader: DirectoryLoader?
     private let diskAccess: DiskAccess
+    private let updates: Updates?
     /// Shown at the start, before any folder is read.
     private(set) var accessRequest: DiskAccessController?
     /// By path.
@@ -25,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var turning: [ObjectIdentifier: String] = [:]
     /// Items to select in windows that are still opening.
     private var toSelect: [String: URL] = [:]
-    private lazy var settings = SettingsWindowController(look: look, preferences: preferences, diskAccess: diskAccess)
+    private lazy var settings = SettingsWindowController(look: look, preferences: preferences, diskAccess: diskAccess, updates: updates)
     let springs = SpringFolders()
     private let progress: ProgressWindowController
     private lazy var goTo = GoToFolderController { [weak self] in await self?.go(to: $0) }
@@ -43,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     init(store: WindowStateStore = WindowStateStore(file: WindowStateStore.defaultFile), commands: FileCommands = .shared,
          look: SkinAppearance = .shared, preferences: Preferences = .shared, connector: ServerConnector = .none, browser: ServerBrowser = .none,
-         loader: DirectoryLoader? = nil, diskAccess: DiskAccess = .granted) {
+         loader: DirectoryLoader? = nil, diskAccess: DiskAccess = .granted, updates: Updates? = nil) {
         self.store = store
         self.commands = commands
         self.look = look
@@ -52,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.browser = browser
         self.loader = loader
         self.diskAccess = diskAccess
+        self.updates = updates
         progress = ProgressWindowController(commands: commands)
         super.init()
         springs.close = { [weak self] in
@@ -68,7 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(diskCame(_:)), name: NSWorkspace.didMountNotification, object: nil)
     }
 
-    func applicationWillFinishLaunching(_ notification: Notification) { NSApp.mainMenu = MainMenu.build() }
+    func applicationWillFinishLaunching(_ notification: Notification) { NSApp.mainMenu = MainMenu.build(canUpdate: updates != nil) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         start()
@@ -123,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func newWindow(_ sender: Any?) { openFolder(preferences.newWindowFolder) }
     @objc func goToPlace(_ sender: NSMenuItem) { if let url = sender.representedObject as? URL { openFolder(url, in: reusableWindow) } }
+    @objc func checkForUpdates(_ sender: Any?) { updates?.check() }
     @objc func showSettings(_ sender: Any?) { settings.window?.makeKeyAndOrderFront(nil) }
 
     @objc func toggleHiddenFiles(_ sender: Any?) { preferences.showsHiddenFiles.toggle() }

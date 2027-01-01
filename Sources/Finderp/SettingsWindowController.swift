@@ -4,11 +4,11 @@ import FinderpSkin
 
 /// An ordinary macOS settings window. Skins do not apply to it.
 final class SettingsWindowController: NSWindowController {
-    init(look: SkinAppearance, preferences: Preferences, diskAccess: DiskAccess = .granted) {
+    init(look: SkinAppearance, preferences: Preferences, diskAccess: DiskAccess = .granted, updates: Updates? = nil) {
         let tabs = NSTabViewController()
         tabs.tabStyle = .toolbar
         let panes: [(String, String, NSViewController)] = [
-            ("General", "gearshape", GeneralSettings(preferences, diskAccess: diskAccess)),
+            ("General", "gearshape", GeneralSettings(preferences, diskAccess: diskAccess, updates: updates)),
             ("Views", "square.grid.2x2", ViewSettings(preferences)),
             ("Appearance", "paintbrush", AppearanceSettings(look)),
         ]
@@ -71,6 +71,8 @@ class SettingsPane: NSViewController {
 final class GeneralSettings: SettingsPane {
     private let preferences: Preferences
     private let diskAccess: DiskAccess
+    private let updates: Updates?
+    let checksForUpdates = NSButton(checkboxWithTitle: "Check for updates automatically", target: nil, action: nil)
     let accessState = NSTextField(labelWithString: "")
     let accessButton = NSButton(title: "Open System Settings…", target: nil, action: nil)
     let folder = NSPopUpButton()
@@ -80,9 +82,10 @@ final class GeneralSettings: SettingsPane {
     let springs = NSButton(checkboxWithTitle: "Open folders when dragging over them", target: nil, action: nil)
     let springDelay = NSSlider(value: 0.7, minValue: 0.2, maxValue: 2, target: nil, action: nil)
 
-    init(_ preferences: Preferences, diskAccess: DiskAccess = .granted) {
+    init(_ preferences: Preferences, diskAccess: DiskAccess = .granted, updates: Updates? = nil) {
         self.preferences = preferences
         self.diskAccess = diskAccess
+        self.updates = updates
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -112,6 +115,11 @@ final class GeneralSettings: SettingsPane {
         accessButton.target = self
         accessButton.action = #selector(openAccess)
         row("Full Disk Access:", [accessState, accessButton])
+        if updates != nil {
+            checksForUpdates.target = self
+            checksForUpdates.action = #selector(updatesChanged)
+            row("Updates:", [checksForUpdates])
+        }
         // It changes only in System Settings, so look again on coming back.
         NotificationCenter.default.addObserver(self, selector: #selector(showAccess), name: NSApplication.didBecomeActiveNotification, object: nil)
     }
@@ -119,8 +127,11 @@ final class GeneralSettings: SettingsPane {
     override func viewWillAppear() {
         super.viewWillAppear()
         showAccess()
+        showUpdates()
     }
 
+    private func showUpdates() { checksForUpdates.state = updates?.isAutomatic() == true ? .on : .off }
+    @objc private func updatesChanged() { updates?.setAutomatic(checksForUpdates.state == .on) }
     @objc private func openAccess() { diskAccess.openSettings() }
     @objc private func showAccess() { accessState.stringValue = diskAccess.isOn() ? "On" : "Off" }
 
@@ -132,6 +143,7 @@ final class GeneralSettings: SettingsPane {
         springDelay.doubleValue = preferences.springDelay
         springDelay.isEnabled = preferences.springsFolders
         showAccess()
+        showUpdates()
         let chosen = preferences.newWindowFolder, home = URL.homeDirectory
         var choices = [FolderPath.computer, URL(fileURLWithPath: "/"), home, home.appending(path: "Desktop"), home.appending(path: "Documents"), URL(fileURLWithPath: "/Applications")]
         if !choices.contains(where: { $0.path == chosen.path }) { choices.append(chosen) }

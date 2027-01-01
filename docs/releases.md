@@ -3,8 +3,14 @@
 **Status: Geoff approved the design on 2026-12-31. R1 and R2 are done: a trial
 tag `v0.0.1` was tested, signed, notarized and drafted by GitHub in about six minutes, and macOS
 accepted the download as "Notarized Developer ID" (tag and draft since deleted). The Full Disk
-Access window is done, and Geoff found Finderp already in the list. R3 (Sparkle) is next; it
-needs Geoff to make Sparkle's key.**
+Access window is done, and Geoff found Finderp already in the list. R3 (Sparkle) is built and tested
+here with a wrong key, which it refuses; Geoff made the real one. R4 is next.**
+
+**To try a real update (R4):** publish `v0.0.2` and `v0.0.3` as pre-releases, which
+`releases/latest` ignores. Install 0.0.2, point it at the newer list with
+`defaults write me.geoffoliver.finderp SUFeedURL https://github.com/geoffoliver/finderp/releases/download/v0.0.3/appcast.xml`,
+and choose Check for Updates…. Afterwards `defaults delete me.geoffoliver.finderp SUFeedURL`,
+and delete both releases and tags.
 
 **Fonts** (Geoff, 2026-12-31): no lookalikes. The app still includes no fonts; the web page and
 README point to the repository's `fonts/` folder for people who want the original title bars.

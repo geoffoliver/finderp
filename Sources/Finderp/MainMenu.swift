@@ -71,10 +71,8 @@ enum MainMenu {
             item("as Small Icons", #selector(Folder.viewAsSmallIcons(_:))),
             item("as List", #selector(Folder.viewAsList(_:)), "2"), .separator(),
             item("as Window", #selector(Folder.viewAsWindow(_:))), item("as Pop-up Window", #selector(Folder.viewAsPopUpWindow(_:))), .separator(),
-            item("Sort by Name", #selector(Folder.sortBy(_:)), "", [], SortKey.name.rawValue),
-            item("Sort by Date Modified", #selector(Folder.sortBy(_:)), "", [], SortKey.modified.rawValue),
-            item("Sort by Size", #selector(Folder.sortBy(_:)), "", [], SortKey.size.rawValue),
-            item("Sort by Kind", #selector(Folder.sortBy(_:)), "", [], SortKey.kind.rawValue), .separator(),
+        ] + Preferences.sortKeys.map { item("Sort by \($0.title)", #selector(Folder.sortBy(_:)), "", [], $0.rawValue) } + [
+            .separator(),
             holder("Arrange Icons", arrange), item("Clean Up", #selector(Folder.cleanUp(_:))), .separator(),
             item("Show Hidden Files", #selector(AppDelegate.toggleHiddenFiles(_:)), ".", [.command, .shift]),
             item("Refresh", #selector(Folder.refresh(_:)), "r"),

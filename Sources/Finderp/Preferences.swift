@@ -12,6 +12,8 @@ final class Preferences {
 
     static let shared = Preferences(defaults: .standard)
     static let optionalColumns: [SortKey] = [.modified, .created, .size, .kind]
+    /// What the menus offer to sort by, whichever columns are showing.
+    static let sortKeys: [SortKey] = [.name] + optionalColumns
 
     private let defaults: UserDefaults
 

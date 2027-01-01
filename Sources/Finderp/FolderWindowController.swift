@@ -586,7 +586,7 @@ final class FolderWindowController: NSWindowController, NSWindowDelegate {
             add("as Window", #selector(viewAsWindow(_:)), to: view)
             add("as Pop-up Window", #selector(viewAsPopUpWindow(_:)), to: view)
             view.addItem(.separator())
-            for key in [SortKey.name, .modified, .size, .kind] { add("Sort by \(key.title)", #selector(sortBy(_:)), to: view, key.rawValue) }
+            for key in Preferences.sortKeys { add("Sort by \(key.title)", #selector(sortBy(_:)), to: view, key.rawValue) }
             view.addItem(.separator())
             let arrange = NSMenuItem(title: "Arrange Icons", action: nil, keyEquivalent: "")
             arrange.submenu = NSMenu()

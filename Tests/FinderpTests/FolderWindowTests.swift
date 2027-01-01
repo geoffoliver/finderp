@@ -372,6 +372,20 @@ extension WindowTests { @MainActor @Suite(.serialized) final class FolderWindowT
         finish()
     }
 
+    @Test func bothMenusSortByEveryKey() async throws {
+        let all = ["Sort by Name", "Sort by Date Modified", "Sort by Date Created", "Sort by Size", "Sort by Kind"]
+        func sorts(_ menu: NSMenu?) -> [NSMenuItem] { (menu?.items ?? []).filter { $0.title.hasPrefix("Sort by") } }
+        let c = try await show(folder, .icons, count: 8)
+        #expect(sorts(MainMenu.build().items.first { $0.title == "View" }?.submenu).map(\.title) == all)
+        let items = sorts(c.contextMenu(onItems: false).items.first { $0.title == "View" }?.submenu)
+        #expect(items.map(\.title) == all)
+        let created = try #require(items.first { $0.title == "Sort by Date Created" })
+        c.sortBy(created)
+        #expect(c.state?.sort == FolderSort(key: .created))
+        #expect(c.validateMenuItem(created) && created.state == .on)
+        finish()
+    }
+
     @Test func missingFolderExplainsItself() async throws {
         let c = try await show(folder.appendingPathComponent("Gone"), .icons)
         try await wait("no error shown") { if case .failed = self.status(c) { true } else { false } }

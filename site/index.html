@@ -67,6 +67,10 @@ section+section{border-top:1px solid #bbb}
 .features p{margin-top:9px;color:#333}
 .split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:34px clamp(34px,6vw,88px);align-items:start}
 .split p+p{margin-top:16px}
+.get{display:inline-block;margin-top:30px;padding:3px;border:1px solid #000;border-radius:7px;background:var(--platinum);color:#000;text-decoration:none;font:15px/1 var(--ui)}
+.get span{display:block;padding:12px 24px;border:1px solid #000;border-radius:4px;background:#e4e4e4;box-shadow:inset 1px 1px #fff,inset -1px -1px #999}
+.get:hover span,.get:active span{background:#3a3a94;color:#fff;box-shadow:none}
+header .note{font-size:19px;line-height:1.4;color:var(--soft);margin-top:12px}
 .small{display:block;width:440px;max-width:100%;height:auto;margin-top:30px}
 pre{margin:0;overflow-x:auto;background:#fff;border:1px solid #000;padding:16px 18px;font:14px/1.7 Monaco,Menlo,Consolas,monospace}
 .term{background:var(--platinum);border:1px solid #000;padding:0 5px 5px;box-shadow:inset 1px 1px #fff,inset -1px -1px #999,2px 2px #0004}
@@ -94,7 +98,7 @@ footer{border-top:1px solid #bbb;padding-block:30px 50px;color:var(--soft);font-
 <body>
 <nav aria-label="Main"><div class="wrap">
  <a href="#top"><img src="pictures/icon.png" alt="">Finderp</a>
- <a href="#features">Features</a><a href="#build">Build</a><a href="#credits">Credits</a>
+ <a href="#features">Features</a><a href="#download">Download</a><a href="#build">Build</a><a href="#credits">Credits</a>
  <a href="https://github.com/geoffoliver/finderp">GitHub</a>
 </div></nav>
 
@@ -102,6 +106,8 @@ footer{border-top:1px solid #bbb;padding-block:30px 50px;color:var(--soft);font-
 <header class="wrap">
  <h1>The Finder from 1999, for the Mac you use today.</h1>
  <p>Finderp is a file browser for modern macOS that looks and works like the one in Mac OS 8 and 9, or System 7 if you go back further. It opens your real files, and it is made to be used every day.</p>
+ <a class="get" href="https://github.com/geoffoliver/finderp/releases/latest/download/Finderp.zip"><span>Download Finderp</span></a>
+ <p class="note">Free, for macOS 15 or later.</p>
 </header>
 
 <div class="desk"><div class="wrap">
@@ -127,12 +133,20 @@ footer{border-top:1px solid #bbb;padding-block:30px 50px;color:var(--soft);font-
  </div>
 </div></section>
 
+<section id="download"><div class="wrap split">
+ <h2>Download it.</h2>
+ <div>
+  <p><a href="https://github.com/geoffoliver/finderp/releases/latest/download/Finderp.zip">Download Finderp</a>, unzip it, and drag it to your Applications folder. Apple has checked it for malware, and it can update itself when there is a new version.</p>
+  <p>The first time it starts, Finderp asks for Full Disk Access, so that macOS need not ask about each of your folders in turn. You can say no.</p>
+  <p>For the original lettering, install the fonts in the <a href="https://github.com/geoffoliver/finderp/tree/master/fonts">fonts folder</a> on GitHub, then open Finderp again. Without them it uses the Mac’s own.</p>
+  <p>Finderp is a personal project and still being worked on. Older versions and what changed are on the <a href="https://github.com/geoffoliver/finderp/releases">releases page</a>.</p>
+ </div>
+</div></section>
+
 <section id="build"><div class="wrap split">
  <div>
-  <h2>Build your own copy.</h2>
-  <p style="margin-top:22px">There is no ready-made download yet. You need macOS 15 or later, and Xcode in your Applications folder. The app is put in the <em>build</em> folder.</p>
-  <p>The first time it starts, Finderp asks for Full Disk Access, so that macOS need not ask about each of your folders in turn. You can say no.</p>
-  <p>Finderp is a personal project and still being worked on.</p>
+  <h2>Or build your own copy.</h2>
+  <p style="margin-top:22px">You need macOS 15 or later, and Xcode in your Applications folder. The app is put in the <em>build</em> folder. A copy you build does not update itself.</p>
  </div>
  <div>
   <div class="term"><div>Terminal</div><pre>git clone https://github.com/geoffoliver/finderp.git

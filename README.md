@@ -4,13 +4,16 @@ A file browser for modern macOS with the look and feel of the classic Mac OS
 Finder: Mac OS 8 and 9, or System 7. Personal project, macOS 15 or later. See
 [the web page](https://geoffoliver.github.io/finderp/) and [docs/plan.md](docs/plan.md).
 
+[Download Finderp](https://github.com/geoffoliver/finderp/releases/latest/download/Finderp.zip),
+unzip it and drag it to Applications. It can update itself. Or build your own:
+
     scripts/test.sh                 # run the tests
     scripts/build-app.sh            # build and sign build/Finderp.app
 
 Both use `/Applications/Xcode.app`. No fonts are bundled: Finderp uses the ones
 installed on your Mac, chosen in Settings.
 
-> There's some extras in the `fonts` folder to make the experience extra nice :-)
+> There's some extras in the [`fonts`](fonts) folder to make the experience extra nice :-)
 
 ## Credits
 

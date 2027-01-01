@@ -38,8 +38,12 @@ if [ "$status" -ne 0 ]; then
     exit "$status"
 fi
 
+# How many parts run at once. Fewer suit a Mac with few cores.
+jobs=${FINDERP_TEST_JOBS:-99} started=0
 part() {
     name=$1; shift
+    while [ $((started - $(find "$logs" -name '*.status' | wc -l))) -ge "$jobs" ]; do sleep 0.2; done
+    started=$((started + 1))
     (
         code=0
         swift test --skip-build --ignore-lock "$@" >"$logs/$name" 2>&1 || code=$?

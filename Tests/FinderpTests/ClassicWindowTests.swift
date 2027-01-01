@@ -73,6 +73,18 @@ extension WindowTests { @MainActor @Suite struct ClassicWindowTests {
             #expect(abs(pane.view.bounds.height - pane.view.fittingSize.height) < 1)
         }
     }
+    /// Controls are wider in some versions of macOS, and with some fonts.
+    @Test func aSettingsPaneGrowsToFitItsRows() {
+        final class Wide: SettingsPane {
+            override func build() { row("Wide:", [NSTextField(labelWithString: String(repeating: "wide ", count: 30))]) }
+        }
+        let pane = Wide(), window = NSWindow(contentViewController: pane)
+        defer { window.close() }
+        window.isReleasedWhenClosed = false
+        pane.view.layoutSubtreeIfNeeded()
+        #expect(pane.grid.frame.width > 520 && pane.view.bounds.insetBy(dx: 19, dy: 19).contains(pane.grid.frame))
+        #expect(pane.preferredContentSize.width == pane.view.fittingSize.width)
+    }
     @Test func preferencesAreSaved() {
         let defaults = UserDefaults(suiteName: "FinderpTests-\(UUID())")!
         let a = Preferences(defaults: defaults)

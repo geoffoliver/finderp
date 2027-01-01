@@ -42,8 +42,12 @@ class SettingsPane: NSViewController {
         view.addSubview(grid)
         build()
         if grid.numberOfColumns > 0 { grid.column(at: 0).xPlacement = .trailing }
+        // Wider only if a row needs it.
+        let width = view.widthAnchor.constraint(equalToConstant: 520)
+        width.priority = .defaultLow
         NSLayoutConstraint.activate([
-            view.widthAnchor.constraint(equalToConstant: 520),
+            width, view.widthAnchor.constraint(greaterThanOrEqualToConstant: 520),
+            view.widthAnchor.constraint(greaterThanOrEqualTo: grid.widthAnchor, constant: 40),
             grid.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
             grid.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -20),
             grid.centerXAnchor.constraint(equalTo: view.centerXAnchor),

@@ -406,7 +406,9 @@ extension WindowTests.FileCommandTests {
         w.perform(tileLeft, with: nil)
         try await wait("not resized") { w.frame.height > 0.9 * screen.height && abs(w.frame.width - screen.width / 2) < 20 }
         try await wait("still has the flag") { !w.styleMask.contains(.resizable) }
-        #expect(w.frame.minX == screen.minX && w.frame.minY == screen.minY && w.frame.height == screen.height && w.contentArea.height > 0.8 * screen.height)
+        // System Settings can leave a margin around tiled windows.
+        #expect(abs(w.frame.minX - screen.minX) < 20 && abs(w.frame.minY - screen.minY) < 20 && abs(w.frame.height - screen.height) < 40)
+        #expect(w.contentArea.height > 0.8 * screen.height)
         w.close()
     }
 

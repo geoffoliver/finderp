@@ -30,8 +30,7 @@ The message is not documented. It was worked out from Xounds Redux 1.5.6, so an 
 stop it working, which would cost only the sound. It carries another app's name, but
 its developer told Geoff on 2027-01-01 that Finderp may send it.
 
-The web page's line about Xounds is in a commit of its own. Pushing it publishes the page, so
-hold it until a release has these sounds.
+These sounds are in 0.3, published on 2027-01-01.
 
 ## Title bar boxes
 

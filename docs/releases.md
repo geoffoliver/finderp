@@ -20,6 +20,11 @@ Without them, title bars use the macOS font.
 
 **0.2** was published on 2027-01-01 by Claude, with Geoff's go-ahead for that release.
 
+**0.3** was published on 2027-01-01 by Claude, with Geoff's go-ahead for that release.
+
+To hold back changes to the web page until a release is out, push the tag first and master after
+publishing. The two tests that tile windows fail while this Mac's screen is locked.
+
 To try a release build here: `scripts/release.sh 0.1 --no-notarize`.
 
 ## What and why

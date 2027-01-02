@@ -316,17 +316,11 @@ skin needs to be able to change.
 Asked for by Geoff, 2027-01-01, and built that day: `finderp .` or `finderp ~/Work` opens
 that folder in Finderp. The brief is [terminal-command.md](terminal-command.md).
 
-### Next: sounds
+### Sounds
 
-Asked for by Geoff, 2027-01-01, as the piece after the Terminal command. Geoff misses the
-sound effects for moving windows, shading and unshading them, closing them and so on.
-
-- They called it "the xounds stuff". Xounds plays such sounds in other apps, and already plays
-  some in Finderp. What is known is in [stage-3.md](stage-3.md), "sounds from Xounds".
-- Settled by Geoff, 2027-01-01: help Xounds notice Finderp's own windows, if that can be made to
-  work. They would rather not extract sounds and ship them. Start by finding out what Xounds
-  listens to. Finderp playing its own sounds is only the fallback.
-- Finderp does not bundle sounds copied from Mac OS.
+Asked for by Geoff, 2027-01-01: help Xounds notice Finderp's windows, rather than ship sounds
+copied from Mac OS. Shading is built; the title bar boxes and scroll bars come next. The brief is
+[sounds.md](sounds.md).
 
 ### Later: a web page
 

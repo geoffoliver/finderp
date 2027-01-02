@@ -128,7 +128,7 @@ purpose in scratch copies, and a test caught each one. Neighbour detection was a
 
 Xounds plays sounds for resizing and icon clicks in Finderp, but not for scrolling or
 window controls. Geoff thinks it listens to accessibility events, and it is not
-urgent. Not investigated with Xounds itself. What the code shows:
+urgent. Since investigated: see [sounds.md](sounds.md). What the code showed then:
 
 - `ClassicWindow` is borderless, so macOS reports no close, zoom or minimize button
   for it. `TitleBarBoxView` is a plain button without the close or zoom subrole.

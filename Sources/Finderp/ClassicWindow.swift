@@ -137,6 +137,10 @@ class ClassicWindow: NSWindow {
 
     func setShaded(_ shaded: Bool) {
         guard shaded != isShaded else { return }
+        // Nothing to hear when a window comes back already collapsed.
+        let message = isVisible ? ShadeMessage.contents(window: windowNumber, shaded: shaded) : nil
+        if let message { ShadeMessage.send?(.willChange, message) }
+        defer { if let message { ShadeMessage.send?(.changed, message) } }
         endTiling()
         if popUp != nil {
             popUp?.isOpen = !shaded

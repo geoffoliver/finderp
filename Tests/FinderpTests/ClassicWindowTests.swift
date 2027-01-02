@@ -125,6 +125,16 @@ extension WindowTests { @MainActor @Suite struct ClassicWindowTests {
             w.close()
         }
     }
+    /// Xounds chooses its sounds by these.
+    @Test func accessibilityTellsTheBoxesApart() throws {
+        let boxes = try #require(window().contentView).subviews.compactMap { $0 as? TitleBarBoxView }
+        let found = Dictionary(uniqueKeysWithValues: boxes.map { ($0.kind, $0) })
+        #expect(boxes.allSatisfy { $0.accessibilityRole() == .button })
+        #expect(found[.close]?.accessibilitySubrole() == .closeButton)
+        #expect(found[.zoom]?.accessibilitySubrole() == .zoomButton)
+        #expect(found[.collapse]?.accessibilitySubrole() == .minimizeButton)
+        #expect(found[.collapse]?.accessibilityLabel() == "Collapse")
+    }
     @Test func sidesAndBottomResizeButTheTopDoesNot() {
         let w = window()
         let view = w.contentView as? ClassicFrameView

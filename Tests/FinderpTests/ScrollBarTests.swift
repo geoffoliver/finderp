@@ -16,13 +16,14 @@ extension WindowTests { @MainActor @Suite(.serialized) struct ScrollBarTests {
         }
     }
 
+    let look: SkinAppearance
     let window: ScriptedWindow
     let scroll: SkinnedScrollView
     let bar: Recorder
 
     init() throws {
         _ = NSApplication.shared
-        let look = SkinAppearance(defaults: UserDefaults(suiteName: "FinderpTests-\(UUID())")!)
+        look = SkinAppearance(defaults: UserDefaults(suiteName: "FinderpTests-\(UUID())")!)
         scroll = SkinnedScrollView(document: Tall(frame: CGRect(x: 0, y: 0, width: 200, height: 3000)), look: look)
         bar = Recorder(vertical: true, look: look)
         scroll.verticalScroller = bar
@@ -81,5 +82,27 @@ extension WindowTests { @MainActor @Suite(.serialized) struct ScrollBarTests {
         CATransaction.flush()
         #expect(bar.redrawn.contains(bar.bounds), "only redrew \(bar.redrawn) of \(bar.bounds)")
         window.close()
+    }
+
+    /// What accessibility finds at a point, as Xounds does to choose a sound.
+    private func part(at y: CGFloat) -> String? {
+        let p = window.convertPoint(toScreen: bar.convert(CGPoint(x: 8, y: y), to: nil))
+        let found = window.accessibilityHitTest(p) as? any NSAccessibilityProtocol
+        return found?.accessibilitySubrole()?.rawValue ?? found?.accessibilityRole()?.rawValue
+    }
+
+    @Test(arguments: ["platinum", "system7"]) func accessibilityFindsThePartsAsDrawn(skin: String) {
+        look.choose(skin)
+        #expect(look.skin.id == skin)
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: 1300))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        defer { window.close() }
+        let length = bar.bounds.height, together = !look.skin.metrics.arrowsAtBothEnds
+        let back = together ? length - 2 * ScrollerState.arrowLength : 0
+        #expect(part(at: back + 5) == "AXDecrementArrow")
+        #expect(part(at: length - 5) == "AXIncrementArrow")
+        #expect(part(at: length / 2) == "AXValueIndicator")
+        #expect(part(at: (together ? 0 : ScrollerState.arrowLength) + 5) == "AXDecrementPage")
+        #expect(part(at: length - (together ? 2 : 1) * ScrollerState.arrowLength - 5) == "AXIncrementPage")
     }
 } }

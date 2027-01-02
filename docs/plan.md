@@ -319,7 +319,7 @@ that folder in Finderp. The brief is [terminal-command.md](terminal-command.md).
 ### Sounds
 
 Asked for by Geoff, 2027-01-01: help Xounds notice Finderp's windows, rather than ship sounds
-copied from Mac OS. Shading is built; the title bar boxes and scroll bars come next. The brief is
+copied from Mac OS. Shading, the title bar boxes and the scroll bars are built. The brief is
 [sounds.md](sounds.md).
 
 ### Later: a web page

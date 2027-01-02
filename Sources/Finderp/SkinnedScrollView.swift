@@ -73,6 +73,25 @@ class SkinnedScroller: NSScroller, ActivityDependent {
         return start..<start + knobLength
     }
 
+    private var backArrowStart: CGFloat { metrics.arrowsAtBothEnds ? 0 : length - 2 * arrow }
+
+    /// Accessibility takes the parts' places from here, and Xounds chooses its sounds by them.
+    override func rect(for part: NSScroller.Part) -> NSRect {
+        func along(_ start: CGFloat, _ end: CGFloat) -> NSRect {
+            guard end > start else { return .zero }
+            return isVertical ? NSRect(x: 0, y: start, width: bounds.width, height: end - start) : NSRect(x: start, y: 0, width: end - start, height: bounds.height)
+        }
+        switch part {
+        case .knob: return knob.map { along($0.lowerBound, $0.upperBound) } ?? .zero
+        case .knobSlot: return along(trackStart, trackStart + trackLength)
+        case .decrementPage: return knob.map { along(trackStart, $0.lowerBound) } ?? .zero
+        case .incrementPage: return knob.map { along($0.upperBound, trackStart + trackLength) } ?? .zero
+        case .decrementLine: return along(backArrowStart, backArrowStart + arrow)
+        case .incrementLine: return along(length - arrow, length)
+        default: return .zero
+        }
+    }
+
     // MARK: Drawing
 
     /// AppKit redraws only where its own knob would be. Ours is another shape,
@@ -91,7 +110,7 @@ class SkinnedScroller: NSScroller, ActivityDependent {
         // A scroll bar is not inside what it scrolls, so enclosingScrollView is nil.
         guard canScroll, let view = superview as? NSScrollView else { return }
         let at = position(event)
-        let back = metrics.arrowsAtBothEnds ? 0 : length - 2 * arrow
+        let back = backArrowStart
         if at >= back, at < back + arrow {
             repeatWhilePressed(.back) { self.scroll(view, by: -self.line(view)) }
         } else if at >= length - arrow {

@@ -802,8 +802,15 @@ final class TitleBarBoxView: NSView {
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        let label = switch kind { case .close: "Close"; case .zoom: "Zoom"; case .collapse: "Collapse" }
+        let (label, subrole): (String, NSAccessibility.Subrole) = switch kind {
+        case .close: ("Close", .closeButton)
+        case .zoom: ("Zoom", .zoomButton)
+        // The nearest there is. Nothing in accessibility means collapsing.
+        case .collapse: ("Collapse", .minimizeButton)
+        }
         setAccessibilityLabel(label)
+        // Xounds chooses its sounds by this.
+        setAccessibilitySubrole(subrole)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }

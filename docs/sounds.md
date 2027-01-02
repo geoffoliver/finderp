@@ -55,7 +55,11 @@ sounds, and restarting it did not help. So the boxes and scroll bars cannot be j
 Xounds also says Finderp "did not answer in time" when it attaches, and gives up after 0.5
 seconds. It says the same of several other apps, mostly background helpers. Finderp was idle in a
 90 second recording meant to cover some rescans, so it was not stuck. Whether this is why clicks
-are silent is not known. Xounds has an undocumented setting, `XoundsAttachTimeout`, not tried yet.
+are silent is not known.
+
+Raising Xounds' undocumented `XoundsAttachTimeout` setting to 5 let it register 20 events from
+Finderp. Scrolling stayed silent, and Xounds' "WTF Was That?!" tab listed nothing for it. Geoff
+called the Xounds work finished there.
 
 ## How to check by hand
 
